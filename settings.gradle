@@ -1,0 +1,11 @@
+plugins {
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
+}
+
+rootProject.name = 'TheNounBlog'
+
+include 'apps:api-user'
+include 'modules:common'
+include 'modules:domain'
+include 'modules:persistence'
+include 'modules:web-error'

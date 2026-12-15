@@ -1,0 +1,278 @@
+Spring Boot 3과 Spring Boot 4 차이 정리
+작성 목적: 이 프로젝트에서 Spring Boot 4.1.0을 쓰면서 겪은 import/package 위치 차이와, Spring Boot 3 예제를 볼 때 주의할 점을 정리한다.
+
+
+1. 현재 프로젝트 Spring Boot 버전
+
+현재 루트 build.gradle에는 다음 플러그인이 설정되어 있다.
+
+id 'org.springframework.boot' version '4.1.0' apply false
+
+즉 이 프로젝트는 Spring Boot 4 계열이다.
+
+인터넷 예제나 블로그 글은 아직 Spring Boot 3 기준인 경우가 많다.
+그래서 그대로 복사하면 import가 안 잡히는 일이 생긴다.
+
+
+2. 이번에 실제로 겪은 문제
+
+ApiUserApplication에서 domain 모듈의 JPA Entity를 스캔하기 위해 EntityScan을 사용했다.
+
+처음 작성한 import:
+
+import org.springframework.boot.autoconfigure.domain.EntityScan;
+
+하지만 IntelliJ에서 다음과 같은 오류가 났다.
+
+심볼 'domain'을(를) 해결할 수 없습니다.
+
+원인:
+- Spring Boot 4.1.0에서는 EntityScan이 기존 패키지에 없다.
+- EntityScan 클래스가 spring-boot-persistence 쪽으로 이동했다.
+
+Spring Boot 4.1.0에서 맞는 import:
+
+import org.springframework.boot.persistence.autoconfigure.EntityScan;
+
+현재 프로젝트에서는 이 import를 써야 한다.
+
+
+3. Spring Boot 3에서 EntityScan 위치
+
+Spring Boot 3 계열에서 많이 쓰는 import:
+
+import org.springframework.boot.autoconfigure.domain.EntityScan;
+
+이 패키지는 Spring Boot 3 예제에서 자주 나온다.
+
+예:
+
+@SpringBootApplication
+@EntityScan(basePackages = "com.example.domain")
+public class Application {
+}
+
+Boot 3 기준으로는 위 import가 맞다.
+
+
+4. Spring Boot 4에서 EntityScan 위치
+
+Spring Boot 4.1.0 기준으로 확인된 위치:
+
+import org.springframework.boot.persistence.autoconfigure.EntityScan;
+
+로컬 Gradle 캐시에서 확인한 실제 jar:
+
+spring-boot-persistence-4.1.0.jar
+
+실제 클래스 경로:
+
+org/springframework/boot/persistence/autoconfigure/EntityScan.class
+
+즉 Spring Boot 4에서는 persistence 관련 auto-configuration이 별도 모듈/패키지로 분리된 것으로 봐야 한다.
+
+
+5. 왜 이런 변화가 문제가 되나
+
+Spring Boot 3 예제를 보고 코드를 작성하면 다음 import를 쓰게 된다.
+
+import org.springframework.boot.autoconfigure.domain.EntityScan;
+
+하지만 Boot 4 프로젝트에서는 해당 패키지에 EntityScan이 없으므로 IDE가 domain 심볼을 찾지 못한다.
+
+오류 메시지는 보통 이런 식이다.
+
+- Cannot resolve symbol 'domain'
+- 심볼 'domain'을(를) 해결할 수 없습니다.
+- package org.springframework.boot.autoconfigure.domain does not exist
+
+이 경우 코드 로직 문제가 아니라 Spring Boot 버전 차이 문제다.
+
+
+6. 현재 프로젝트에서 사용하는 올바른 코드
+
+현재 ApiUserApplication은 다음 형태가 맞다.
+
+package com.arlen.api_user;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.persistence.autoconfigure.EntityScan;
+import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
+
+@SpringBootApplication(scanBasePackages = "com.arlen")
+@EntityScan(basePackages = "com.arlen.persistence")
+@EnableJpaRepositories(basePackages = "com.arlen.persistence")
+public class ApiUserApplication {
+
+    public static void main(String[] args) {
+        SpringApplication.run(ApiUserApplication.class, args);
+    }
+}
+
+
+7. EntityScan을 쓰는 이유
+
+api-user 앱의 메인 패키지는 다음이다.
+
+com.arlen.api_user
+
+JPA Entity는 persistence 모듈에 있다.
+
+com.arlen.persistence.customer.CustomerJpaEntity
+
+Spring Boot의 기본 component/entity scan은 보통 메인 애플리케이션 클래스가 위치한 패키지 하위부터 시작한다.
+
+즉 com.arlen.api_user 아래만 자동으로 잘 잡힐 수 있다.
+com.arlen.persistence는 형제 패키지이므로 명시적으로 스캔 범위를 지정하는 것이 안전하다.
+
+그래서 Boot 4 기준으로 다음을 사용한다.
+
+@EntityScan(basePackages = "com.arlen.persistence")
+@EnableJpaRepositories(basePackages = "com.arlen.persistence")
+
+
+8. EnableJpaRepositories는 그대로 Spring Data JPA 패키지
+
+현재 사용한 import:
+
+import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
+
+이 import는 Spring Data JPA 쪽이다.
+Spring Boot 4에서 EntityScan import가 바뀌었다고 해서 EnableJpaRepositories까지 같은 방식으로 바뀐 것은 아니다.
+
+즉 현재 조합은 다음이다.
+
+EntityScan:
+import org.springframework.boot.persistence.autoconfigure.EntityScan;
+
+EnableJpaRepositories:
+import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
+
+
+9. Boot 3 예제를 볼 때 주의할 것
+
+Spring Boot 3 예제에서 다음 import가 나오면:
+
+import org.springframework.boot.autoconfigure.domain.EntityScan;
+
+Boot 4 프로젝트에서는 다음으로 바꿔야 할 수 있다.
+
+import org.springframework.boot.persistence.autoconfigure.EntityScan;
+
+또한 Boot 4는 Jakarta EE 기반이라는 점은 Boot 3와 같지만, auto-configuration 패키지나 모듈 분리가 더 진행된 부분이 있을 수 있다.
+
+
+10. Spring Boot 3와 4의 큰 차이 방향
+
+이 문서는 현재 프로젝트에서 직접 겪은 차이를 중심으로 정리한다.
+일반적으로 주의할 방향은 다음과 같다.
+
+Spring Boot 3:
+- Java 17 이상
+- Jakarta EE 9 기반
+- javax.* 대신 jakarta.* 사용
+- Spring Framework 6 기반
+- EntityScan 위치: org.springframework.boot.autoconfigure.domain.EntityScan
+
+Spring Boot 4:
+- Java 17 이상 또는 그 이상 요구 가능성이 크다.
+- Spring Framework 7 계열과 맞물리는 방향이다.
+- 일부 auto-configuration이 더 세분화되었다.
+- persistence 관련 auto-configuration 패키지가 분리되었다.
+- EntityScan 위치: org.springframework.boot.persistence.autoconfigure.EntityScan
+
+
+11. 이 프로젝트에서 Boot 4 때문에 확인해야 할 것
+
+1. EntityScan import
+
+반드시 현재 코드처럼 사용:
+
+import org.springframework.boot.persistence.autoconfigure.EntityScan;
+
+2. Spring Security DSL
+
+현재 SecurityConfig는 다음 스타일을 사용한다.
+
+http
+    .csrf(csrf -> csrf.disable())
+    .authorizeHttpRequests(auth -> auth
+        .requestMatchers("/", "/login/**", "/oauth2/**").permitAll()
+        .anyRequest().authenticated()
+    )
+    .oauth2Login(oauth2 -> oauth2
+        .userInfoEndpoint(userInfo -> userInfo
+            .userService(customOAuth2UserService)
+        )
+    )
+    .build();
+
+이 스타일은 Spring Security 6 이후의 lambda DSL이다.
+Boot 4에서도 이 방향이 맞다.
+다만 일부 세부 API가 변경될 수 있으므로 컴파일 확인이 필요하다.
+
+3. JPA/Flyway 의존성
+
+현재 persistence 모듈이 다음을 가진다.
+
+api 'org.springframework.boot:spring-boot-starter-data-jpa'
+api 'org.flywaydb:flyway-core'
+
+Boot 4에서는 persistence 관련 모듈이 분리되어 있으므로, IDE가 의존성을 제대로 받으려면 Gradle Reload가 중요하다.
+
+4. Gradle JVM/JDK
+
+현재 로컬에서 Gradle 실행이 JAVA_HOME 문제로 실패하고 있다.
+Boot 4 이슈처럼 보여도 실제로는 JDK 설정 문제일 수 있다.
+
+확인할 것:
+- JDK 17 이상 설치
+- JAVA_HOME 설정
+- PATH에 java 추가
+- IntelliJ Gradle JVM 설정
+
+
+12. 문제가 생겼을 때 판단 순서
+
+1. import 패키지가 Boot 3 예제 기준인지 확인한다.
+
+예:
+- org.springframework.boot.autoconfigure.domain.EntityScan
+
+2. 현재 프로젝트 Boot 버전을 확인한다.
+
+루트 build.gradle:
+- org.springframework.boot version '4.1.0'
+
+3. 로컬 Gradle 캐시나 IDE External Libraries에서 실제 클래스 위치를 확인한다.
+
+이번에 확인된 위치:
+- org.springframework.boot.persistence.autoconfigure.EntityScan
+
+4. Gradle Reload를 한다.
+
+IntelliJ:
+- 오른쪽 Gradle 탭
+- Reload All Gradle Projects
+
+5. 그래도 안 되면 JDK 설정을 확인한다.
+
+현재 프로젝트에서는 이전부터 다음 문제가 있었다.
+- java 명령어가 PATH에서 안 잡힘
+- JAVA_HOME이 잘못됨
+
+
+13. 요약
+
+Spring Boot 3 예제:
+
+import org.springframework.boot.autoconfigure.domain.EntityScan;
+
+Spring Boot 4.1.0 현재 프로젝트:
+
+import org.springframework.boot.persistence.autoconfigure.EntityScan;
+
+이 차이 때문에 "domain 심볼을 찾을 수 없습니다" 오류가 발생했다.
+코드 구조 문제가 아니라 Spring Boot 버전 차이로 인한 import 위치 변경이다.
+
