@@ -1,0 +1,27 @@
+spring:
+  application:
+    name: api-user
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/thenounblog}
+    username: ${DB_USERNAME:thenounblog}
+    password: ${DB_PASSWORD:thenounblog-local-password}
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
+
+app:
+  blog:
+    public-domain: ${BLOG_PUBLIC_DOMAIN:thenounblog.com}
+
+media:
+  storage:
+    type: ${MEDIA_STORAGE_TYPE:local}
+    local-root: ${MEDIA_STORAGE_LOCAL_ROOT:./media-data}

@@ -1,0 +1,12 @@
+.git
+.gradle
+.idea
+build
+**/build
+*.iml
+
+.env
+*.env
+!*.env.example
+
+*.log

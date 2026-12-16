@@ -1,0 +1,21 @@
+plugins {
+    id 'org.springframework.boot'
+}
+
+description = 'ApiUser application'
+
+bootJar {
+    archiveFileName = 'api-user.jar'
+}
+
+dependencies {
+    implementation project(':modules:common')
+    implementation project(':modules:web-error')
+    implementation project(':modules:domain')
+    implementation project(':modules:persistence')
+
+    implementation 'org.springframework.boot:spring-boot-starter-security'
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+
+}
