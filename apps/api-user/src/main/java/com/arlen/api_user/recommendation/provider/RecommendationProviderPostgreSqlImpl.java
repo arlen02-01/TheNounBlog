@@ -28,8 +28,12 @@ public class RecommendationProviderPostgreSqlImpl implements RecommendationProvi
 
     @Override
     public List<PopularPostItemResponse> findPopularPosts(LocalDate from, LocalDate to){
-        return recommendationRepository.findPopularPosts(from, to)
-                .stream()
+        List<RecommendationRepository.PopularPostRow> posts =
+                to.equals(from)
+                        ? recommendationRepository.findPopularPosts(from, to)
+                        : recommendationRepository.findPopularPostsBySummary(from, to);
+
+        return posts.stream()
                 .map(row -> new PopularPostItemResponse(
                         row.getPostId(),
                         row.getTitle(),

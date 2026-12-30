@@ -42,40 +42,140 @@ public interface RecommendationRepository extends Repository<Blog, Long> {
             );
 
     interface PopularBlogRow {
+
         Long getBlogId();
         String getName();
         String getSubdomain();
         Long getPageViews();
     }
 
-    @Query(value = """ 
-          SELECT p.post_id AS "postId", 
-                 r.title_snapshot AS title, 
-                 b.subdomain AS subdomain, 
-                 p.slug AS slug, 
-                 CAST(SUM(s.page_view_count) AS bigint) AS "pageViews" 
-          FROM post_daily_stats s 
-          JOIN posts p ON p.post_id = s.post_id 
-          JOIN blogs b ON b.blog_id = p.blog_id 
-          JOIN blog_settings bs ON bs.blog_id = b.blog_id 
-          JOIN post_publications pub ON pub.post_id = p.post_id 
-          JOIN post_revisions r ON r.post_id = pub.post_id 
-                               AND r.post_revision_id = pub.current_revision_id 
-          WHERE b.visibility = 'PUBLIC' 
-            AND b.lifecycle_status = 'ACTIVE' 
-            AND b.deleted_at IS NULL 
-            AND bs.allow_search_indexing = TRUE 
-            AND p.visibility = 'PUBLIC' 
-            AND p.post_status = 'PUBLISHED' 
-            AND p.published_at IS NOT NULL 
-            AND p.deleted_at IS NULL 
-            AND (CAST(:from AS date) IS NULL OR s.stat_date >= CAST(:from AS date)) 
-            AND s.stat_date <= :to 
-          GROUP BY p.post_id, r.title_snapshot, b.subdomain, p.slug 
-          ORDER BY "pageViews" DESC, p.post_id ASC 
-          LIMIT 5 
-          """, nativeQuery = true)
+    @Query(value = """
+            WITH post_views AS (
+                SELECT s.post_id,
+                       CAST(SUM(s.page_view_count) AS bigint) AS page_views
+                FROM post_daily_stats s
+                WHERE (CAST(:from AS date) IS NULL
+                       OR s.stat_date >= CAST(:from AS date))
+                  AND s.stat_date <= :to
+                GROUP BY s.post_id
+            ),
+            top_posts AS (
+                SELECT p.post_id,
+                       p.slug,
+                       b.subdomain,
+                       pub.current_revision_id,
+                       s.page_views
+                FROM post_views s
+                JOIN posts p ON p.post_id = s.post_id
+                JOIN blogs b ON b.blog_id = p.blog_id
+                JOIN blog_settings bs ON bs.blog_id = b.blog_id
+                JOIN post_publications pub ON pub.post_id = p.post_id
+                WHERE b.visibility = 'PUBLIC'
+                  AND b.lifecycle_status = 'ACTIVE'
+                  AND b.deleted_at IS NULL
+                  AND bs.allow_search_indexing = TRUE
+                  AND p.visibility = 'PUBLIC'
+                  AND p.post_status = 'PUBLISHED'
+                  AND p.published_at IS NOT NULL
+                  AND p.deleted_at IS NULL
+                ORDER BY s.page_views DESC, p.post_id ASC
+                LIMIT 5
+            )
+            SELECT t.post_id AS "postId",
+                   r.title_snapshot AS title,
+                   t.subdomain AS subdomain,
+                   t.slug AS slug,
+                   t.page_views AS "pageViews"
+            FROM top_posts t
+            JOIN post_revisions r ON r.post_id = t.post_id
+                                 AND r.post_revision_id = t.current_revision_id
+            ORDER BY t.page_views DESC, t.post_id ASC
+            """, nativeQuery = true)
     List<PopularPostRow> findPopularPosts(
+            @Param("from") LocalDate from,
+            @Param("to") LocalDate to
+    );
+
+    // Use one snapshot for the cutoff and counts. Only one branch contributes rows.
+    @Query(value = """
+            WITH requested AS (
+                SELECT CAST(:from AS date) AS start_date, CAST(:to AS date) AS end_date
+            ),
+            ready AS (
+                SELECT EXISTS (
+                    SELECT 1 FROM aggregation_status a, requested r
+                    WHERE a.aggregation_type = 'POST_VIEW'
+                      AND a.last_aggregation_date = r.end_date - 1
+                      AND (r.start_date IS NULL OR r.end_date - r.start_date IN (6, 29))
+                ) AS use_summary
+            ),
+            period_summary AS (
+                SELECT post_id, views_6d AS page_views
+                FROM post_view_summary
+                WHERE views_6d > 0 AND (SELECT end_date - start_date FROM requested) = 6
+                UNION ALL
+                SELECT post_id, views_29d AS page_views
+                FROM post_view_summary
+                WHERE views_29d > 0 AND (SELECT end_date - start_date FROM requested) = 29
+                UNION ALL
+                SELECT post_id, views_all AS page_views
+                FROM post_view_summary
+                WHERE views_all > 0 AND (SELECT start_date FROM requested) IS NULL
+            ),
+            post_views AS (
+                SELECT COALESCE(s.post_id, d.post_id) AS post_id,
+                       COALESCE(s.page_views, 0) + COALESCE(d.page_view_count, 0) AS page_views
+                FROM period_summary s
+                FULL OUTER JOIN (
+                    SELECT post_id, page_view_count
+                    FROM post_daily_stats
+                    WHERE stat_date = (SELECT end_date FROM requested)
+                ) d ON d.post_id = s.post_id
+                WHERE (SELECT use_summary FROM ready)
+
+                UNION ALL
+
+                SELECT post_id, CAST(SUM(page_view_count) AS bigint) AS page_views
+                FROM post_daily_stats
+                WHERE NOT (SELECT use_summary FROM ready)
+                  AND stat_date >= COALESCE((SELECT start_date FROM requested), DATE '-infinity')
+                  AND stat_date <= (SELECT end_date FROM requested)
+                GROUP BY post_id
+            ),
+            top_posts AS (
+                SELECT p.post_id,
+                       p.slug,
+                       b.subdomain,
+                       pub.current_revision_id,
+                       s.page_views
+                FROM post_views s
+                JOIN posts p ON p.post_id = s.post_id
+                JOIN blogs b ON b.blog_id = p.blog_id
+                JOIN blog_settings bs ON bs.blog_id = b.blog_id
+                JOIN post_publications pub ON pub.post_id = p.post_id
+                WHERE s.page_views > 0
+                  AND b.visibility = 'PUBLIC'
+                  AND b.lifecycle_status = 'ACTIVE'
+                  AND b.deleted_at IS NULL
+                  AND bs.allow_search_indexing = TRUE
+                  AND p.visibility = 'PUBLIC'
+                  AND p.post_status = 'PUBLISHED'
+                  AND p.published_at IS NOT NULL
+                  AND p.deleted_at IS NULL
+                ORDER BY s.page_views DESC, p.post_id ASC
+                LIMIT 5
+            )
+            SELECT t.post_id AS "postId",
+                   r.title_snapshot AS title,
+                   t.subdomain AS subdomain,
+                   t.slug AS slug,
+                   t.page_views AS "pageViews"
+            FROM top_posts t
+            JOIN post_revisions r ON r.post_id = t.post_id
+                                 AND r.post_revision_id = t.current_revision_id
+            ORDER BY t.page_views DESC, t.post_id ASC
+            """, nativeQuery = true)
+    List<PopularPostRow> findPopularPostsBySummary(
             @Param("from") LocalDate from,
             @Param("to") LocalDate to
     );
