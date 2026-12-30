@@ -106,7 +106,11 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     );
 
     @Query("""
-        select p
+        select p.postId as postId,
+               p.title as title,
+               p.slug as slug,
+               p.publishedAt as publishedAt,
+               p.postStatus as postStatus
         from Post p
         where p.blogId = :blogId
         and p.deletedAt is null
@@ -114,13 +118,20 @@ public interface PostRepository extends JpaRepository<Post, Long> {
         and (:keyword is null or lower(p.title) like lower(concat('%', :keyword, '%')))
         order by updatedAt DESC, p.postId DESC
         """)
-    Page<Post> findPostsForManagement(
+    Page<ManagementPostSummary> findPostsForManagement(
             @Param("blogId") Long blogId,
             @Param("status") PostStatus status,
             @Param("keyword") String keyword,
             Pageable pageable
     );
 
+    interface ManagementPostSummary {
+        Long getPostId();
+        String getTitle();
+        String getSlug();
+        Instant getPublishedAt();
+        PostStatus getPostStatus();
+    }
 
     boolean existsByPostCategoryId(Long postCategoryId);
 
