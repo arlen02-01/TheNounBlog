@@ -1,5 +1,6 @@
 package com.arlen.persistence.enums;
 
 public enum AggregationType {
-    POST_VIEW
+    POST_VIEW,
+    BLOG_VIEW
 }

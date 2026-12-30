@@ -16,8 +16,11 @@ public class RecommendationProviderPostgreSqlImpl implements RecommendationProvi
 
     @Override
     public List<PopularBlogItemResponse> findPopularBlogs(LocalDate from, LocalDate to){
-        return recommendationRepository.findPopularBlogs(from, to)
-                .stream()
+        var blogs = to.equals(from)
+                ? recommendationRepository.findPopularBlogs(from, to)
+                : recommendationRepository.findPopularBlogsBySummary(from, to);
+
+        return blogs.stream()
                 .map(row -> new PopularBlogItemResponse(
                         row.getBlogId(),
                         row.getName(),
