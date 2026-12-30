@@ -10,5 +10,5 @@ public interface PostCategoryRepository extends JpaRepository<PostCategory, Long
     boolean existsByPostCategoryIdAndBlogId(Long postCategoryId,Long blogId);
     List<PostCategory> findAllByBlogIdOrderBySortOrderAscPostCategoryIdAsc(Long blogId);
     Optional<PostCategory> findByPostCategoryIdAndBlogId(Long postCategoryId, Long blogId);
-    boolean existsByParentCategoryId(Long parentCategoryId);
+    boolean existsByBlogIdAndParentCategoryId(Long blogId, Long parentCategoryId);
 }

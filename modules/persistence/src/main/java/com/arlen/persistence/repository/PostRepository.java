@@ -160,6 +160,6 @@ public interface PostRepository extends JpaRepository<Post, Long> {
         PostStatus getPostStatus();
     }
 
-    boolean existsByPostCategoryId(Long postCategoryId);
+    boolean existsByBlogIdAndPostCategoryId(Long blogId, Long postCategoryId);
 
 }

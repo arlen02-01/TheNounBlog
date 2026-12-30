@@ -124,8 +124,8 @@ public class CategoryService {
                 .orElseThrow(()-> new ApiException(CategoryErrorCode.CATEGORY_NOT_FOUND));
 
         //카테고리 하위 및 포스트 참조 검증
-        if (postCategoryRepository.existsByParentCategoryId(categoryId)
-                || postRepository.existsByPostCategoryId(categoryId)) {
+        if (postCategoryRepository.existsByBlogIdAndParentCategoryId(blogId, categoryId)
+                || postRepository.existsByBlogIdAndPostCategoryId(blogId, categoryId)) {
             throw new ApiException(CategoryErrorCode.CATEGORY_IN_USE);
         }
 
