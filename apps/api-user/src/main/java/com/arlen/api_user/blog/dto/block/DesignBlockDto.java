@@ -26,5 +26,15 @@ public record DesignBlockDto(
         @Positive
         Long mediaAssetId,
         @Valid
-        BlockActionResponse action
-) {}
+        BlockActionResponse action,
+        @Size(max = 64) String definitionCode,
+        @Positive Integer definitionVersion
+) {
+    public String resolvedCode() {
+        return definitionCode == null ? type.name() : definitionCode;
+    }
+
+    public int resolvedVersion() {
+        return definitionVersion == null ? 1 : definitionVersion;
+    }
+}

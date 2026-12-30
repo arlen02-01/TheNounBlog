@@ -7,6 +7,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import lombok.Getter;
 import lombok.Setter;
@@ -36,6 +37,10 @@ public class DesignDraft {
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "canvas_props_json", columnDefinition = "jsonb")
     private Map<String, Object> canvasPropsJson;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "blocks_json", nullable = false, columnDefinition = "jsonb")
+    private List<Map<String, Object>> blocksJson = List.of();
 
     @UpdateTimestamp
     @Column(name = "updated_at", nullable = false, columnDefinition = "timestamp(3) with time zone")

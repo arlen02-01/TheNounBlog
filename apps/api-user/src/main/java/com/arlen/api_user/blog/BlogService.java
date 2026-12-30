@@ -4,11 +4,14 @@ import com.arlen.api_user.blog.dto.block.DesignBlockDto;
 import com.arlen.api_user.blog.dto.request.*;
 import com.arlen.api_user.blog.dto.response.*;
 import com.arlen.api_user.statistics.ViewService;
+import com.arlen.api_user.validation.BlogOwnershipValidator;
 import com.arlen.persistence.entity.*;
-import com.arlen.persistence.enums.BlogVisibility;
-import com.arlen.persistence.enums.BlogLifecycleStatus;
+
 import com.arlen.persistence.enums.DesignBlockActionType;
 import com.arlen.persistence.enums.DesignDocumentType;
+import com.arlen.persistence.enums.UserStatus;
+import com.arlen.persistence.enums.BlogVisibility;
+import com.arlen.persistence.enums.BlogLifecycleStatus;
 import com.arlen.persistence.repository.*;
 import com.arlen.weberror.ApiException;
 import com.arlen.weberror.design.DesignErrorCode;
@@ -44,13 +47,15 @@ public class BlogService {
     public final BlogSettingsRepository blogSettingsRepository;
     public final DesignDocumentRepository designDocumentRepository;
     public final DesignDraftRepository designDraftRepository;
-    public final DesignBlockRepository designBlockRepository;
     public final MediaAssetRepository mediaAssetRepository;
     public final DesignReleaseRepository designReleaseRepository;
     public final DesignReleaseDocumentRepository designReleaseDocumentRepository;
     public final BlogPublicationRepository blogPublicationRepository;
 
     private final JsonMapper jsonMapper;
+    private final BlockDefinitionValidator blockDefinitionValidator;
+
+    private final BlogOwnershipValidator blogOwnershipValidator;
 
     @Value("${app.blog.public-domain}")
     private String publicDomain;
@@ -58,7 +63,7 @@ public class BlogService {
     @Transactional
     public BlogCreateResponse createBlog(BlogCreateRequest req, Long userId) {
         userRepository.findByIdForUpdate(userId)
-                .filter(account -> com.arlen.persistence.enums.UserStatus.ACTIVE.equals(account.getStatus()))
+                .filter(account -> UserStatus.ACTIVE.equals(account.getStatus()))
                 .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
 
         Long blogCount = blogRepository.countByOwnerUserIdAndDeletedAtIsNull(userId);
@@ -130,7 +135,7 @@ public class BlogService {
 
     public BlogListResponse getBlogList(Long userId) {
         userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account -> com.arlen.persistence.enums.UserStatus.ACTIVE.equals(account.getStatus()))
+                .filter(account -> UserStatus.ACTIVE.equals(account.getStatus()))
                 .orElseThrow( () -> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
 
         List<BlogInfo> blogInfoList = blogRepository.findBlogWithHomeDocumentIdByOwnerUserId(userId)
@@ -154,15 +159,8 @@ public class BlogService {
     }
 
     public DesignDraftResponse getDraft(Long blogId, Long designDocumentId, Long userId) {
-        //--검증--
-        userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account -> com.arlen.persistence.enums.UserStatus.ACTIVE.equals(account.getStatus()))
-                .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
-        Blog blog = blogRepository.findByBlogIdAndDeletedAtIsNull(blogId)
-                .orElseThrow(()->new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
-        if(!Objects.equals(blog.getOwnerUserId(), userId)){//다른 사람 소유의 블로그인 경우
-            throw new ApiException(BlogErrorCode.BLOG_ACCESS_DENIED);
-        }
+
+        blogOwnershipValidator.requireOwnedBlog(userId, blogId);
 
         designDocumentRepository.findByDesignDocumentIdAndBlogIdAndDeletedAtIsNull(designDocumentId, blogId)
                 .orElseThrow(()-> new ApiException(DesignErrorCode.DOCUMENT_NOT_FOUND));
@@ -172,62 +170,18 @@ public class BlogService {
 
         //--로직--
         Map<String,Object> canvas = designDraft.getCanvasPropsJson();
-        List<com.arlen.persistence.entity.DesignBlock> blocks = designBlockRepository
-                .findAllByDesignDraftId(designDraft.getDesignDraftId());
-
-        Map<Long,String> blockKeysById = blocks.stream()
-                .collect(Collectors.toMap(
-                        com.arlen.persistence.entity.DesignBlock::getDesignBlockId,
-                        com.arlen.persistence.entity.DesignBlock::getBlockKey
-                ));
-
-        List<DesignBlockDto> blockResponses = blocks.stream()
-                .map(block -> toBlockResponse(block,blockKeysById))
-                .toList();
-
         return new DesignDraftResponse(
                 designDocumentId,
                 designDraft.getDraftVersion(),
                 designDraft.getSchemaVersion(),
                 canvas,
-                blockResponses
+                readBlocks(designDraft)
         );
 
     }
 
-    private DesignBlockDto toBlockResponse(
-            DesignBlock block,
-            Map<Long,String> blockKeysById
-    ){
-        Long parentBlockId = block.getParentBlockId();
-        String parentKey = parentBlockId == null?
-                null :  blockKeysById.get(parentBlockId);
-        BlockLayoutResponse layout = new BlockLayoutResponse(
-                block.getPosX(),
-                block.getPosY(),
-                block.getWidthPx(),
-                block.getHeightPx(),
-                block.getZIndex(),
-                block.getSortOrder()
-        );
-
-        BlockActionResponse action = block.getActionType() == null
-                ? null
-                : new BlockActionResponse(
-                        block.getActionType(),
-                        block.getTargetDocumentId(),
-                        block.getExternalUrl()
-                );
-
-        return new DesignBlockDto(
-                block.getBlockKey(),
-                parentKey,
-                block.getBlockType(),
-                layout,
-                block.getPropsJson() == null? Map.of() : block.getPropsJson(),
-                block.getMediaAssetId(),
-                action
-        );
+    private List<DesignBlockDto> readBlocks(DesignDraft draft) {
+        return jsonMapper.convertValue(draft.getBlocksJson(), new TypeReference<List<DesignBlockDto>>() {});
     }
 
     @Transactional
@@ -237,20 +191,14 @@ public class BlogService {
             Long userId,
             DesignDraftSaveRequest req
     ) {
-        //--검증--
-        userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account -> com.arlen.persistence.enums.UserStatus.ACTIVE.equals(account.getStatus()))
-                .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
-        Blog blog = blogRepository.findForUpdateByBlogIdAndDeletedAtIsNull(blogId)
-                .orElseThrow(()-> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
-        if(!Objects.equals(blog.getOwnerUserId(), userId)){//다른 사람 소유의 블로그인 경우
-            throw new ApiException(BlogErrorCode.BLOG_ACCESS_DENIED);
-        }
+
+        blogOwnershipValidator.requireOwnedBlogForUpdate(userId, blogId);
+
         DesignDocument designDocument =
                 designDocumentRepository.findByDesignDocumentIdAndBlogIdAndDeletedAtIsNull(designDocumentId, blogId)
                         .orElseThrow(() -> new ApiException(DesignErrorCode.DOCUMENT_NOT_FOUND));
 
-        DesignDraft designDraft = designDraftRepository.findDesignDraftByDesignDocumentId(designDocumentId)
+        Long draftId = designDraftRepository.findDraftId(designDocumentId)
                 .orElseThrow(()->new ApiException(DesignErrorCode.DRAFT_NOT_FOUND));
 
         //블록 검증
@@ -284,11 +232,12 @@ public class BlogService {
         //externalUrl 검증
         validateExternalUrls(req.blocks());
 
-        //prop검사.   추후 개발필요. 검증 안되고 있음.
-        validateBlockProps(req.blocks());
+        blockDefinitionValidator.validate(blocksByKey, () -> readBlocks(designDraftRepository.findById(draftId)
+                .orElseThrow(() -> new ApiException(DesignErrorCode.DRAFT_NOT_FOUND))));
 
         //--로직--
-        Long draftId = designDraft.getDesignDraftId();
+        List<Map<String, Object>> blocks = jsonMapper.convertValue(
+                req.blocks().stream().map(this::withLayoutDefaults).toList(), new TypeReference<List<Map<String, Object>>>() {});
         Instant updatedAt = Instant.now().truncatedTo(ChronoUnit.MILLIS);
 
         int updatedRows = designDraftRepository
@@ -296,13 +245,12 @@ public class BlogService {
                         draftId,
                         req.baseVersion(),
                         req.canvas(),
+                        blocks,
                         updatedAt);
 
         if (updatedRows == 0) {
             throw new ApiException(DesignErrorCode.DRAFT_VERSION_CONFLICT);
         }
-
-        saveDraftBlocks(draftId, req.blocks());
 
         return new DesignDraftSaveResponse(
                 designDocumentId,
@@ -315,7 +263,7 @@ public class BlogService {
     public DesignPublishResponse publishDesign(Long blogId, Long userId, DesignPublishedRequest req){
         //--사용자 검증--
         userRepository.findByIdForUpdate(userId)
-                .filter(account -> com.arlen.persistence.enums.UserStatus.ACTIVE.equals(account.getStatus()))
+                .filter(account -> UserStatus.ACTIVE.equals(account.getStatus()))
                 .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
         //--블로그 검증--
         Blog blog = blogRepository.findByBlogIdAndDeletedAtIsNull(blogId)
@@ -342,20 +290,9 @@ public class BlogService {
                 .map(DesignDocument::getDesignDocumentId)
                 .toList();
 
-        Map<Long, DesignDraft> draftsByDocumentId = new HashMap<>();
-        Map<Long, List<DesignBlock>> blocksByDraftId = new HashMap<>();
-
-        for(var row : designDraftRepository.findAllWithBlocksByDocumentIds(documentIds)){
-            DesignDraft draft = row.getDesignDraft();
-            draftsByDocumentId.putIfAbsent(draft.getDesignDocumentId(), draft);
-
-            DesignBlock block = row.getDesignBlock();
-            if(block != null){
-                blocksByDraftId
-                        .computeIfAbsent(draft.getDesignDraftId(), id-> new ArrayList<>())
-                        .add(block);
-            }
-        }
+        Map<Long, DesignDraft> draftsByDocumentId = designDraftRepository
+                .findAllByDesignDocumentIdIn(documentIds).stream()
+                .collect(Collectors.toMap(DesignDraft::getDesignDocumentId, draft -> draft));
 
         if(draftsByDocumentId.size() != documentIds.size()){
             throw new ApiException(DesignErrorCode.PUBLISH_DRAFT_MISSING);
@@ -367,10 +304,6 @@ public class BlogService {
 
         for(DesignDocument document : designDocumentList){
             DesignDraft designDraft = draftsByDocumentId.get(document.getDesignDocumentId());
-
-            List<DesignBlock> blocks = blocksByDraftId.getOrDefault(
-                    designDraft.getDesignDraftId(), List.of()
-            );
 
             DesignReleaseDocument snapshot = new DesignReleaseDocument();
             snapshot.setDesignDocumentId(document.getDesignDocumentId());
@@ -384,14 +317,7 @@ public class BlogService {
                         :designDraft.getCanvasPropsJson()
             );
 
-            Map<Long,String> blockKeysById = blocks.stream()
-                            .collect(Collectors.toMap(
-                                    DesignBlock::getDesignBlockId,
-                                    DesignBlock::getBlockKey
-                            ));
-            List<DesignBlockDto> blockDtos = blocks.stream()
-                    .map(block -> toBlockResponse(block, blockKeysById))
-                    .toList();
+            List<DesignBlockDto> blockDtos = readBlocks(designDraft);
 
             Map<String, DesignBlockDto> blocksByKey = blockDtos.stream()
                             .collect(Collectors.toMap(DesignBlockDto::key, block -> block));
@@ -399,14 +325,12 @@ public class BlogService {
             validateBlockCycles(blocksByKey);
             allBlockDtos.addAll(blockDtos);
 
-            snapshot.setBlockJson(jsonMapper.convertValue(
-                    blockDtos,
-                    new TypeReference<List<Map<String, Object>>>() {}
-            ));
+            snapshot.setBlockJson(designDraft.getBlocksJson());
             snapshots.add(snapshot);
         }//end for
 
         //위에서 만든 스넵샷 저장
+        blockDefinitionValidator.validatePublishedVersions(allBlockDtos);
         validateMediaReferences(blogId, allBlockDtos);
         validateActionDocumentReferences(blogId, allBlockDtos);
 
@@ -486,17 +410,7 @@ public class BlogService {
     }
 
     public BlogDetailResponse getBlogDetail(Long userId, Long blogId){
-        //사용자 검증
-        userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> com.arlen.persistence.enums.UserStatus.ACTIVE.equals(account.getStatus()))
-                .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
-        //블로그 검증
-        Blog blog = blogRepository.findByBlogIdAndDeletedAtIsNull(blogId)
-                .orElseThrow(()-> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
-        //블로그 owner 사용자 일치 검증
-        if(!Objects.equals(blog.getOwnerUserId(), userId)){
-            throw new ApiException(BlogErrorCode.BLOG_ACCESS_DENIED);
-        }
+        Blog blog = blogOwnershipValidator.requireOwnedBlog(userId, blogId);
 
         return new BlogDetailResponse(
                 blogId,
@@ -509,17 +423,8 @@ public class BlogService {
 
     @Transactional
     public BlogDetailResponse updateBlogDetail(Long userId, Long blogId, BlogDetailUpdateRequest req){
-        //사용자 검증
-        userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> com.arlen.persistence.enums.UserStatus.ACTIVE.equals(account.getStatus()))
-                .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
-        //블로그 검증
-        Blog blog = blogRepository.findForUpdateByBlogIdAndDeletedAtIsNull(blogId)
-                .orElseThrow(()-> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
-        //블로그 owner 사용자 일치 검증
-        if(!Objects.equals(blog.getOwnerUserId(), userId)){
-            throw new ApiException(BlogErrorCode.BLOG_ACCESS_DENIED);
-        }
+
+        Blog blog = blogOwnershipValidator.requireOwnedBlogForUpdate(userId, blogId);
 
         blog.setName(req.name());
         blog.setDescription(req.description());
@@ -535,17 +440,8 @@ public class BlogService {
     }
 
     public BlogSettingsResponse getBlogSettings(Long  userId, Long blogId){
-        //사용자 검증
-        userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> com.arlen.persistence.enums.UserStatus.ACTIVE.equals(account.getStatus()))
-                .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
-        //블로그 검증
-        Blog blog = blogRepository.findByBlogIdAndDeletedAtIsNull(blogId)
-                .orElseThrow(()-> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
-        //블로그 owner 사용자 일치 검증
-        if(!Objects.equals(blog.getOwnerUserId(), userId)){
-            throw new ApiException(BlogErrorCode.BLOG_ACCESS_DENIED);
-        }
+
+        blogOwnershipValidator.requireOwnedBlog(userId, blogId);
 
         BlogSettings blogSettings = blogSettingsRepository.findById(blogId)
                 .orElseThrow(()-> new ApiException(BlogErrorCode.BLOG_SETTINGS_NOT_FOUND));
@@ -560,17 +456,8 @@ public class BlogService {
 
     @Transactional
     public BlogSettingsResponse updateBlogSettings(Long userId, Long blogId, BlogSettingsUpdateRequest req){
-        //사용자 검증
-        userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> com.arlen.persistence.enums.UserStatus.ACTIVE.equals(account.getStatus()))
-                .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
-        //블로그 검증
-        Blog blog = blogRepository.findForUpdateByBlogIdAndDeletedAtIsNull(blogId)
-                .orElseThrow(()-> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
-        //블로그 owner 사용자 일치 검증
-        if(!Objects.equals(blog.getOwnerUserId(), userId)){
-            throw new ApiException(BlogErrorCode.BLOG_ACCESS_DENIED);
-        }
+
+        blogOwnershipValidator.requireOwnedBlogForUpdate(userId, blogId);
 
         BlogSettings blogSettings = blogSettingsRepository.findById(blogId)
                 .orElseThrow(()-> new ApiException(BlogErrorCode.BLOG_SETTINGS_NOT_FOUND));
@@ -596,34 +483,16 @@ public class BlogService {
 
     @Transactional
     public void deleteBlog(Long userId, Long blogId){
-        //사용자 검증
-        userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> com.arlen.persistence.enums.UserStatus.ACTIVE.equals(account.getStatus()))
-                .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
-        //블로그 검증
-        Blog blog = blogRepository.findForUpdateByBlogIdAndDeletedAtIsNull(blogId)
-                .orElseThrow(()-> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
-        //블로그 owner 사용자 일치 검증
-        if(!Objects.equals(blog.getOwnerUserId(), userId)){
-            throw new ApiException(BlogErrorCode.BLOG_ACCESS_DENIED);
-        }
+
+        Blog blog = blogOwnershipValidator.requireOwnedBlogForUpdate(userId, blogId);
 
         blog.setDeletedAt(Instant.now());
 
     }
 
     public List<DesignDocumentResponse> getDesignDocuments(Long userId, Long blogId, DesignDocumentType type){
-        //사용자 검증
-        userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> com.arlen.persistence.enums.UserStatus.ACTIVE.equals(account.getStatus()))
-                .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
-        //블로그 검증
-        Blog blog = blogRepository.findByBlogIdAndDeletedAtIsNull(blogId)
-                .orElseThrow(()-> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
-        //블로그 owner 사용자 일치 검증
-        if(!Objects.equals(blog.getOwnerUserId(), userId)){
-            throw new ApiException(BlogErrorCode.BLOG_ACCESS_DENIED);
-        }
+
+        blogOwnershipValidator.requireOwnedBlog(userId, blogId);
 
         return designDocumentRepository.findDocumentSummaries(blogId, type)
                 .stream()
@@ -641,17 +510,8 @@ public class BlogService {
 
     @Transactional
     public DesignDocumentResponse createDesignDocument(Long userId, Long blogId, DesignDocumentCreateRequest req){
-        //사용자 검증
-        userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> com.arlen.persistence.enums.UserStatus.ACTIVE.equals(account.getStatus()))
-                .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
-        //블로그 검증
-        Blog blog = blogRepository.findForUpdateByBlogIdAndDeletedAtIsNull(blogId)
-                .orElseThrow(()-> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
-        //블로그 owner 사용자 일치 검증
-        if(!Objects.equals(blog.getOwnerUserId(), userId)){
-            throw new ApiException(BlogErrorCode.BLOG_ACCESS_DENIED);
-        }
+
+        blogOwnershipValidator.requireOwnedBlogForUpdate(userId, blogId);
 
         //req.slug 검증
         if(req.type() == DesignDocumentType.PAGE){
@@ -740,17 +600,8 @@ public class BlogService {
             Long documentId,
             DesignDocumentUpdateRequest req
     ){
-        //사용자 검증
-        userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> com.arlen.persistence.enums.UserStatus.ACTIVE.equals(account.getStatus()))
-                .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
-        //블로그 검증
-        Blog blog = blogRepository.findForUpdateByBlogIdAndDeletedAtIsNull(blogId)
-                .orElseThrow(()-> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
-        //블로그 owner 사용자 일치 검증
-        if(!Objects.equals(blog.getOwnerUserId(), userId)){
-            throw new ApiException(BlogErrorCode.BLOG_ACCESS_DENIED);
-        }
+
+        blogOwnershipValidator.requireOwnedBlogForUpdate(userId, blogId);
 
         DesignDocument document = designDocumentRepository
                 .findByDesignDocumentIdAndBlogIdAndDeletedAtIsNull(documentId, blogId)
@@ -795,17 +646,9 @@ public class BlogService {
 
     @Transactional
     public void deleteDesignDocument(Long userId, Long blogId, Long documentId){
-        //사용자 검증
-        userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> com.arlen.persistence.enums.UserStatus.ACTIVE.equals(account.getStatus()))
-                .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
-        //블로그 검증
-        Blog blog = blogRepository.findForUpdateByBlogIdAndDeletedAtIsNull(blogId)
-                .orElseThrow(()-> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
-        //블로그 owner 사용자 일치 검증
-        if(!Objects.equals(blog.getOwnerUserId(), userId)){
-            throw new ApiException(BlogErrorCode.BLOG_ACCESS_DENIED);
-        }
+
+        blogOwnershipValidator.requireOwnedBlogForUpdate(userId, blogId);
+
         //document 조회
         DesignDocument document = designDocumentRepository
                 .findByDesignDocumentIdAndBlogIdAndDeletedAtIsNull(documentId, blogId)
@@ -814,84 +657,26 @@ public class BlogService {
         if(document.getIsHome()){
             throw new ApiException(DesignErrorCode.HOME_DOCUMENT_DELETE_NOT_ALLOWED);
         }
-        if (designBlockRepository.existsActiveDocumentReference(
-                blogId,
-                documentId,
-                Set.of(DesignBlockActionType.OPEN_MODAL, DesignBlockActionType.NAVIGATE))){
+        if (designDraftRepository.existsActiveDocumentReference(blogId, documentId)) {
             throw new ApiException(DesignErrorCode.DESIGN_DOCUMENT_IN_USE);
         }
         document.setDeletedAt(Instant.now());
     }
 
-    private void saveDraftBlocks(Long draftId, List<DesignBlockDto> blockDtos) {
-        Map<String, DesignBlockDto> blocksByKey = new HashMap<>();
-
-        Map<String, DesignBlock> remainingByKey = new HashMap<>();
-        for (DesignBlock block : designBlockRepository.findAllByDesignDraftId(draftId)) {
-            remainingByKey.put(block.getBlockKey(), block);
+    private DesignBlockDto withLayoutDefaults(DesignBlockDto block) {
+        BlockLayoutResponse layout = block.layout();
+        if (layout.zIndex() != null && layout.sortOrder() != null && block.definitionCode() != null) {
+            return block;
         }
-
-        Map<String, DesignBlock> savedByKey = new HashMap<>();
-
-        //기존 블록 수정, 새 블록 저장
-        for (DesignBlockDto dto : blockDtos) {
-            DesignBlock block = remainingByKey.remove(dto.key());
-
-            if (block == null) {
-                block = new DesignBlock();
-                block.setDesignDraftId(draftId);
-                block.setBlockKey(dto.key());
-
-                applyBlockFields(block, dto);
-                block = designBlockRepository.save(block);
-            } else {
-                applyBlockFields(block, dto);
-            }
-
-            savedByKey.put(dto.key(), block);
-
-        }//end for
-
-        //parentKey를 db상의 parentId로 변환 및 업데이트
-        for (DesignBlockDto dto : blockDtos) {
-            DesignBlock child = savedByKey.get(dto.key());
-            Long parentId = null;
-
-            if (dto.parentKey() != null) {
-                DesignBlock parent = savedByKey.get(dto.parentKey());
-                parentId = parent.getDesignBlockId();
-            }
-
-            child.setParentBlockId(parentId);
-        }//end for
-
-        //remainingByKey의 남은 것들은 삭제 대상이므로 삭제
-        if (!remainingByKey.isEmpty()) {
-            remainingByKey.values().forEach(block -> block.setParentBlockId(null));
-            designBlockRepository.flush();
-            designBlockRepository.deleteAll(remainingByKey.values());
-        }
+        BlockLayoutResponse normalized = new BlockLayoutResponse(
+                layout.x(), layout.y(), layout.width(), layout.height(),
+                Objects.requireNonNullElse(layout.zIndex(), 0),
+                Objects.requireNonNullElse(layout.sortOrder(), 0));
+        return new DesignBlockDto(block.key(), block.parentKey(), block.type(), normalized,
+                block.props(), block.mediaAssetId(), block.action(), block.resolvedCode(), block.resolvedVersion());
     }
 
-    private void applyBlockFields(DesignBlock block, DesignBlockDto dto) {
-        BlockLayoutResponse layout = dto.layout();
-        block.setBlockType(dto.type());
-        block.setPosX(layout.x());
-        block.setPosY(layout.y());
-        block.setWidthPx(layout.width());
-        block.setHeightPx(layout.height());
-        block.setZIndex(layout.zIndex() == null ? 0 : layout.zIndex());
-        block.setSortOrder(layout.sortOrder() == null ? 0 : layout.sortOrder());
-        block.setPropsJson(dto.props());
-        block.setMediaAssetId(dto.mediaAssetId());
-
-        var action = dto.action();
-        block.setActionType(action == null ? null : action.type());
-        block.setTargetDocumentId(action == null ? null : action.targetDocumentId());
-        block.setExternalUrl(action == null ? null : action.url());
-    }
-
-    private void validateBlockCycles(Map<String, DesignBlockDto> blocksByKey) {
+    private void validateBlockCycles(final Map<String, DesignBlockDto> blocksByKey) {
         Set<String> checked = new HashSet<>();
 
         for (String key : blocksByKey.keySet()) {
@@ -1003,21 +788,6 @@ public class BlogService {
                     && uri.getHost() != null;
         } catch (URISyntaxException exception) {
             return false;
-        }
-    }
-
-    private void validateBlockProps(List<DesignBlockDto> blocks) {
-        for (DesignBlockDto block : blocks) {
-            switch (block.type()) {
-                case TEXT -> validateTextProps(block.props());
-                default -> {}
-            }
-        }
-    }
-
-    private void validateTextProps(Map<String, Object> props) {
-        if(props.containsKey("text") && !(props.get("text") instanceof String)) {
-            throw new ApiException(DesignErrorCode.INVALID_BLOCK_PROPS);
         }
     }
 
