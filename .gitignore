@@ -39,7 +39,10 @@ out/
 ### Environment ###
 .env
 *.env
-!*.env.example
+.env.*
+*.env.*
+media-data/
+/output/
 
 ### P6Spy ###
 spy.log

@@ -31,7 +31,7 @@ Invoke-RestMethod "$base/search?q=Spring&type=ALL&page=0&size=20"
 
 ### 설정
 
-기본 포트는 API 8080, PostgreSQL 5432입니다. 필요하면 [예제 파일](.env.example)을 복사해 로컬 `.env`를 만드세요. 기존 파일은 덮어쓰지 마세요.
+기본 포트는 API 8080, PostgreSQL 5432입니다. 설정을 변경하려면 저장소 루트의 로컬 `.env`에 필요한 항목만 작성하세요. 기존 파일은 덮어쓰지 마세요.
 
 | 변수 | 용도 |
 | --- | --- |
