@@ -40,3 +40,7 @@ out/
 .env
 *.env
 !*.env.example
+
+### P6Spy ###
+spy.log
+/load-tests/results/

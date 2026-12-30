@@ -2,8 +2,11 @@ import http from 'k6/http';
 import {check} from 'k6';
 
 const target = __ENV.TARGET || 'blogs';
+const baseUrl = __ENV.BASE_URL || 'http://127.0.0.1:8080';
+const apiPath = __ENV.API_PATH
 
 export const options = {
+    thresholds: { checks: ['rate==1'] },
     scenarios: {
         popularBlogs: {
             executor: 'constant-arrival-rate',
@@ -17,7 +20,7 @@ export const options = {
 
 export default function (){
     const response = http.get(
-        `http://127.0.0.1:8080/public/${target}/popular?period=ALL_TIME`
+        `${baseUrl}${apiPath}`
     );
 
     check(response, {
