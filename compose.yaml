@@ -34,6 +34,7 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:-thenounblog-local-password}
       BLOG_PUBLIC_DOMAIN: ${BLOG_PUBLIC_DOMAIN:-thenounblog.com}
       MEDIA_STORAGE_TYPE: local
+      MEDIA_SIGNING_KEY: ${MEDIA_SIGNING_KEY:-}
       MEDIA_STORAGE_LOCAL_ROOT: /app/media
     volumes:
       - media-data:/app/media

@@ -31,6 +31,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/auth").permitAll()
                         .requestMatchers(HttpMethod.POST, "/auth/signup").permitAll()
                         .requestMatchers(HttpMethod.POST, "/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/public/blogs/media/content").permitAll()
                         .requestMatchers(HttpMethod.GET, "/public/blogs/*/pages/*").permitAll()
                         .requestMatchers(HttpMethod.GET, "/public/blogs/*/posts/*").permitAll()
                         .requestMatchers(HttpMethod.GET, "/public/blogs/*/posts").permitAll()

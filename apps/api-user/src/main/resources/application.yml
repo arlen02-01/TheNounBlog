@@ -22,6 +22,7 @@ app:
     public-domain: ${BLOG_PUBLIC_DOMAIN:thenounblog.com}
 
 media:
+  signing-key: ${MEDIA_SIGNING_KEY:}
   storage:
     type: ${MEDIA_STORAGE_TYPE:local}
     local-root: ${MEDIA_STORAGE_LOCAL_ROOT:./media-data}

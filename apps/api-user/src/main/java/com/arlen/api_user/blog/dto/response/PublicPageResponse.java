@@ -14,6 +14,7 @@ public record PublicPageResponse(
         String title,
         Integer schemaVersion,
         Map<String, Object> canvas,
-        List<Map<String,Object>> blocks
+        List<Map<String,Object>> blocks,
+        Map<Long, String> mediaUrls
 ) {
 }

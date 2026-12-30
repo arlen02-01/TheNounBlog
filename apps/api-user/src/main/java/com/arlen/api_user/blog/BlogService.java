@@ -1,6 +1,7 @@
 package com.arlen.api_user.blog;
 
 import com.arlen.api_user.blog.dto.block.DesignBlockDto;
+import com.arlen.api_user.media.url.PublicMediaUrls;
 import com.arlen.api_user.blog.dto.request.*;
 import com.arlen.api_user.blog.dto.response.*;
 import com.arlen.api_user.statistics.ViewService;
@@ -50,6 +51,7 @@ public class BlogService {
     public final DesignReleaseDocumentRepository designReleaseDocumentRepository;
     public final BlogPublicationRepository blogPublicationRepository;
 
+    private final PublicMediaUrls publicMediaUrls;
     private final JsonMapper jsonMapper;
     private final BlockDefinitionValidator blockDefinitionValidator;
 
@@ -383,7 +385,8 @@ public class BlogService {
         return new PublicPageResponse(
                 design.getBlogId(), design.getSubdomain(), design.getReleaseNumber(),
                 design.getDocumentId(), type, type == DesignDocumentType.PAGE ? design.getBlogName() : null,
-                design.getSchemaVersion(), design.getCanvas(), blocks
+                design.getSchemaVersion(), design.getCanvas(), blocks,
+                publicMediaUrls.issue(design.getBlogId(), blocks)
         );
     }
 
