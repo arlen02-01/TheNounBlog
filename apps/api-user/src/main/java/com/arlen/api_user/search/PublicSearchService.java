@@ -4,7 +4,6 @@ import com.arlen.api_user.search.dto.request.PublicSearchRequest;
 import com.arlen.api_user.search.dto.response.SearchItemResponse;
 import com.arlen.api_user.search.dto.response.SearchResultResponse;
 import com.arlen.api_user.search.provider.PublicSearch;
-import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -21,11 +20,19 @@ public class PublicSearchService {
     private String publicDomain;
 
     public SearchResultResponse search(PublicSearchRequest req) {
-        PublicSearch.Result result = publicSearch.search(
-                req.q(), req.type(), req.page(),req.size()
-        );
+        int page = req.page();
+        int size = req.size();
+        int startPage = Math.max(0, page - 2);
+        int pagesAhead = (int) Math.min((long) startPage + 4, Integer.MAX_VALUE) - page;
+        // Only the first row of the last visible page is needed.
+        int limit = pagesAhead == 0 ? size : pagesAhead * size + 1;
+        List<PublicSearch.Hit> hits = publicSearch.search(req.q(), req.type(), (long) page * size, limit);
+        if (hits.isEmpty()) {
+            return new SearchResultResponse(List.of(), page, size, 0, -1, false);
+        }
 
-        List<SearchItemResponse> items = result.items().stream()
+        List<SearchItemResponse> items = hits.stream()
+                .limit(size)
                 .map(hit -> new SearchItemResponse(
                         hit.type(),
                         hit.id(),
@@ -33,10 +40,8 @@ public class PublicSearchService {
                         publicUrl(hit)
                 )).toList();
 
-        long total = result.totalElements();
-        long totalPages = total == 0? 0 : (total-1)/req.size() + 1;
-
-        return new SearchResultResponse(items, req.page(), req.size(), total, totalPages);
+        int endPage = page + (hits.size() - 1) / size;
+        return new SearchResultResponse(items, page, size, startPage, endPage, hits.size() > size);
     }
 
     private String publicUrl(PublicSearch.Hit hit) {

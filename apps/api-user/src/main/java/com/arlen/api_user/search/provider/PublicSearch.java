@@ -6,11 +6,7 @@ import com.arlen.api_user.search.SearchScope;
 import java.util.List;
 
 public interface PublicSearch {
-    Result search(String keyword, SearchScope scope, int page, int size);
-
-    record Result(List<Hit> items, long totalElements){
-
-    }
+    List<Hit> search(String keyword, SearchScope scope, long offset, int limit);
 
     record Hit(
             SearchItemType type,

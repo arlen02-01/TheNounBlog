@@ -6,7 +6,8 @@ public record SearchResultResponse(
         List<SearchItemResponse> items,
         int page,
         int size,
-        long totalElements,
-        long totalPages
+        int startPage,
+        int endPage,
+        boolean hasNext
 ) {
 }
