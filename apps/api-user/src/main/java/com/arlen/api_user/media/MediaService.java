@@ -3,11 +3,14 @@ package com.arlen.api_user.media;
 import com.arlen.api_user.media.dto.response.MediaContent;
 import com.arlen.api_user.media.dto.response.MediaUploadResponse;
 import com.arlen.api_user.media.strorage.MediaStorage;
+import com.arlen.api_user.validation.BlogOwnershipValidator;
 import com.arlen.persistence.entity.Blog;
 import com.arlen.persistence.entity.BlogPublication;
 import com.arlen.persistence.entity.DesignReleaseDocument;
 import com.arlen.persistence.entity.MediaAsset;
+import com.arlen.persistence.enums.BlogLifecycleStatus;
 import com.arlen.persistence.enums.BlogVisibility;
+import com.arlen.persistence.enums.DesignBlockType;
 import com.arlen.persistence.enums.DesignDocumentType;
 import com.arlen.persistence.enums.MimeType;
 import com.arlen.persistence.repository.*;
@@ -38,18 +41,11 @@ public class MediaService {
     public final BlogPublicationRepository blogPublicationRepository;
     public final DesignReleaseDocumentRepository designReleaseDocumentRepository;
 
+    private final BlogOwnershipValidator blogOwnershipValidator;
+
     public MediaUploadResponse uploadImage(Long userId, Long blogId, MultipartFile file) {
-        //사용자 검증
-        userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> "ACTIVE".equals(account.getStatus()))
-                .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
-        //블로그 검증
-        Blog blog = blogRepository.findByBlogIdAndDeletedAtIsNull(blogId)
-                .orElseThrow(()-> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
-        //블로그 owner 사용자 일치 검증
-        if(!Objects.equals(blog.getOwnerUserId(), userId)){
-            throw new ApiException(BlogErrorCode.BLOG_ACCESS_DENIED);
-        }
+
+        Blog blog = blogOwnershipValidator.requireOwnedBlog(userId, blogId);
 
         //파일 검증
         if(file.isEmpty()){
@@ -105,17 +101,7 @@ public class MediaService {
     }
 
     public MediaContent getMediaContent(Long userId, Long blogId, Long assetId) {
-        //사용자 검증
-        userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> "ACTIVE".equals(account.getStatus()))
-                .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
-        //블로그 검증
-        Blog blog = blogRepository.findByBlogIdAndDeletedAtIsNull(blogId)
-                .orElseThrow(()-> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
-        //블로그 owner 사용자 일치 검증
-        if(!Objects.equals(blog.getOwnerUserId(), userId)){
-            throw new ApiException(BlogErrorCode.BLOG_ACCESS_DENIED);
-        }
+        Blog blog = blogOwnershipValidator.requireOwnedBlog(userId, blogId);
 
         //mediaAssset조회
         MediaAsset mediaAsset = mediaAssetRepository.findByMediaAssetIdAndBlogIdAndDeletedAtIsNull(assetId, blog.getBlogId())
@@ -137,7 +123,7 @@ public class MediaService {
         //블로그 검증
         Blog blog = blogRepository.findBySubdomainAndDeletedAtIsNull(subdomain)
                 .filter( blogEntity -> blogEntity.getVisibility() == BlogVisibility.PUBLIC)
-                .filter(blogEntity -> blogEntity.getLifecycleStatus().equals("ACTIVE"))
+                .filter(blogEntity -> blogEntity.getLifecycleStatus() == BlogLifecycleStatus.ACTIVE)
                 .orElseThrow( () -> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
 
         //공개본 조회
@@ -151,19 +137,19 @@ public class MediaService {
         if(slug.equals("home")){
             snapshot = designReleaseDocumentRepository
                     .findByDesignReleaseIdAndDocumentTypeAndIsHomeTrue(
-                            currentReleaseId, "PAGE")
+                            currentReleaseId, DesignDocumentType.PAGE)
                     .orElseThrow( () -> new ApiException(DesignErrorCode.PUBLIC_PAGE_NOT_FOUND));
         }else{
             snapshot = designReleaseDocumentRepository
                     .findByDesignReleaseIdAndDocumentTypeAndIsHomeFalseAndRouteSlug(
-                            currentReleaseId, "PAGE", slug)
+                            currentReleaseId, DesignDocumentType.PAGE, slug)
                     .orElseThrow( () -> new ApiException(DesignErrorCode.PUBLIC_PAGE_NOT_FOUND));
         }
 
         //스넵샷.blockJson 안에 이미지 확인
         boolean referencesImage = snapshot.getBlockJson().stream()
                 .anyMatch(block ->
-                        "IMAGE".equals(block.get("type"))
+                        DesignBlockType.IMAGE.name().equals(block.get("type"))
                         && block.get("mediaAssetId") instanceof Number id
                         && assetId.toString().equals(id.toString()));
 
@@ -190,7 +176,7 @@ public class MediaService {
         //블로그 검증
         Blog blog = blogRepository.findBySubdomainAndDeletedAtIsNull(subdomain)
                 .filter( blogEntity -> blogEntity.getVisibility() == BlogVisibility.PUBLIC)
-                .filter(blogEntity -> blogEntity.getLifecycleStatus().equals("ACTIVE"))
+                .filter(blogEntity -> blogEntity.getLifecycleStatus() == BlogLifecycleStatus.ACTIVE)
                 .orElseThrow( () -> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
 
         //공개 여부 검증
@@ -201,11 +187,11 @@ public class MediaService {
                 .findByDesignReleaseIdAndDesignDocumentIdAndDocumentType(
                         publication.getCurrentReleaseId(),
                         documentId,
-                        DesignDocumentType.MODAL.name())
+                        DesignDocumentType.MODAL)
                 .orElseThrow( () -> new ApiException(DesignErrorCode.PUBLIC_PAGE_NOT_FOUND));
 
         boolean referenceImage = snapshot.getBlockJson().stream()
-                .anyMatch(block -> "IMAGE".equals(block.get("type"))
+                .anyMatch(block -> DesignBlockType.IMAGE.name().equals(block.get("type"))
                 && block.get("mediaAssetId") instanceof Number id
                 && assetId.toString().equals(id.toString()));
 

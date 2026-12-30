@@ -1,7 +1,10 @@
 package com.arlen.persistence.entity;
 
 import jakarta.persistence.Column;
+import com.arlen.persistence.enums.BlogSlotEntitlementStatus;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -33,8 +36,9 @@ public class BlogSlotEntitlement {
     @Column(name = "grant_type", nullable = false, length = 20)
     private String grantType;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 20)
-    private String status = "ACTIVE";
+    private BlogSlotEntitlementStatus status = BlogSlotEntitlementStatus.ACTIVE;
 
     @Column(name = "valid_from", nullable = false, columnDefinition = "timestamp(3) with time zone")
     private Instant validFrom = Instant.now();

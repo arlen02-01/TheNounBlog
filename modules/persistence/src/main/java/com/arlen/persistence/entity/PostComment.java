@@ -1,7 +1,10 @@
 package com.arlen.persistence.entity;
 
 import jakarta.persistence.Column;
+import com.arlen.persistence.enums.PostCommentStatus;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -34,8 +37,9 @@ public class PostComment {
     @Column(name = "body", nullable = false, columnDefinition = "text")
     private String body;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "comment_status", nullable = false, length = 20)
-    private String commentStatus = "VISIBLE";
+    private PostCommentStatus commentStatus = PostCommentStatus.VISIBLE;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, columnDefinition = "timestamp(3) with time zone")

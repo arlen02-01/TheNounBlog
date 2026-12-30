@@ -6,6 +6,7 @@ import com.arlen.api_user.blog.dto.response.*;
 import com.arlen.api_user.statistics.ViewService;
 import com.arlen.persistence.entity.*;
 import com.arlen.persistence.enums.BlogVisibility;
+import com.arlen.persistence.enums.BlogLifecycleStatus;
 import com.arlen.persistence.enums.DesignBlockActionType;
 import com.arlen.persistence.enums.DesignDocumentType;
 import com.arlen.persistence.repository.*;
@@ -57,7 +58,7 @@ public class BlogService {
     @Transactional
     public BlogCreateResponse createBlog(BlogCreateRequest req, Long userId) {
         userRepository.findByIdForUpdate(userId)
-                .filter(account -> "ACTIVE".equals(account.getStatus()))
+                .filter(account -> com.arlen.persistence.enums.UserStatus.ACTIVE.equals(account.getStatus()))
                 .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
 
         Long blogCount = blogRepository.countByOwnerUserIdAndDeletedAtIsNull(userId);
@@ -129,7 +130,7 @@ public class BlogService {
 
     public BlogListResponse getBlogList(Long userId) {
         userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account -> "ACTIVE".equals(account.getStatus()))
+                .filter(account -> com.arlen.persistence.enums.UserStatus.ACTIVE.equals(account.getStatus()))
                 .orElseThrow( () -> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
 
         List<BlogInfo> blogInfoList = blogRepository.findBlogWithHomeDocumentIdByOwnerUserId(userId)
@@ -155,7 +156,7 @@ public class BlogService {
     public DesignDraftResponse getDraft(Long blogId, Long designDocumentId, Long userId) {
         //--검증--
         userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account -> "ACTIVE".equals(account.getStatus()))
+                .filter(account -> com.arlen.persistence.enums.UserStatus.ACTIVE.equals(account.getStatus()))
                 .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
         Blog blog = blogRepository.findByBlogIdAndDeletedAtIsNull(blogId)
                 .orElseThrow(()->new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
@@ -238,7 +239,7 @@ public class BlogService {
     ) {
         //--검증--
         userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account -> "ACTIVE".equals(account.getStatus()))
+                .filter(account -> com.arlen.persistence.enums.UserStatus.ACTIVE.equals(account.getStatus()))
                 .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
         Blog blog = blogRepository.findForUpdateByBlogIdAndDeletedAtIsNull(blogId)
                 .orElseThrow(()-> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
@@ -314,7 +315,7 @@ public class BlogService {
     public DesignPublishResponse publishDesign(Long blogId, Long userId, DesignPublishedRequest req){
         //--사용자 검증--
         userRepository.findByIdForUpdate(userId)
-                .filter(account -> "ACTIVE".equals(account.getStatus()))
+                .filter(account -> com.arlen.persistence.enums.UserStatus.ACTIVE.equals(account.getStatus()))
                 .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
         //--블로그 검증--
         Blog blog = blogRepository.findByBlogIdAndDeletedAtIsNull(blogId)
@@ -373,7 +374,7 @@ public class BlogService {
 
             DesignReleaseDocument snapshot = new DesignReleaseDocument();
             snapshot.setDesignDocumentId(document.getDesignDocumentId());
-            snapshot.setDocumentType(document.getDocumentType().name());
+            snapshot.setDocumentType(document.getDocumentType());
             snapshot.setRouteSlug(document.getSlug());
             snapshot.setIsHome(document.getIsHome());
             snapshot.setSchemaVersion(designDraft.getSchemaVersion());
@@ -449,7 +450,7 @@ public class BlogService {
     public PublicPageResponse getPublicPage(String subdomain, String slug){
         Blog blog = blogRepository.findBySubdomainAndDeletedAtIsNull(subdomain)
                 .filter( blogEntity -> blogEntity.getVisibility() == BlogVisibility.PUBLIC)
-                .filter(blogEntity -> blogEntity.getLifecycleStatus().equals("ACTIVE"))
+                .filter(blogEntity -> blogEntity.getLifecycleStatus() == BlogLifecycleStatus.ACTIVE)
                 .orElseThrow( () -> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
 
         BlogPublication publication = blogPublicationRepository.findById(blog.getBlogId())
@@ -462,12 +463,12 @@ public class BlogService {
         if(slug.equals("home")){
             snapshot = designReleaseDocumentRepository
                     .findByDesignReleaseIdAndDocumentTypeAndIsHomeTrue(
-                            release.getDesignReleaseId(), "PAGE")
+                            release.getDesignReleaseId(), DesignDocumentType.PAGE)
                     .orElseThrow( () -> new ApiException(DesignErrorCode.PUBLIC_PAGE_NOT_FOUND));
         }else{
             snapshot = designReleaseDocumentRepository
                     .findByDesignReleaseIdAndDocumentTypeAndIsHomeFalseAndRouteSlug(
-                            release.getDesignReleaseId(), "PAGE", slug)
+                            release.getDesignReleaseId(), DesignDocumentType.PAGE, slug)
                     .orElseThrow( () -> new ApiException(DesignErrorCode.PUBLIC_PAGE_NOT_FOUND));
         }
 
@@ -487,7 +488,7 @@ public class BlogService {
     public BlogDetailResponse getBlogDetail(Long userId, Long blogId){
         //사용자 검증
         userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> "ACTIVE".equals(account.getStatus()))
+                .filter(account-> com.arlen.persistence.enums.UserStatus.ACTIVE.equals(account.getStatus()))
                 .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
         //블로그 검증
         Blog blog = blogRepository.findByBlogIdAndDeletedAtIsNull(blogId)
@@ -510,7 +511,7 @@ public class BlogService {
     public BlogDetailResponse updateBlogDetail(Long userId, Long blogId, BlogDetailUpdateRequest req){
         //사용자 검증
         userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> "ACTIVE".equals(account.getStatus()))
+                .filter(account-> com.arlen.persistence.enums.UserStatus.ACTIVE.equals(account.getStatus()))
                 .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
         //블로그 검증
         Blog blog = blogRepository.findForUpdateByBlogIdAndDeletedAtIsNull(blogId)
@@ -536,7 +537,7 @@ public class BlogService {
     public BlogSettingsResponse getBlogSettings(Long  userId, Long blogId){
         //사용자 검증
         userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> "ACTIVE".equals(account.getStatus()))
+                .filter(account-> com.arlen.persistence.enums.UserStatus.ACTIVE.equals(account.getStatus()))
                 .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
         //블로그 검증
         Blog blog = blogRepository.findByBlogIdAndDeletedAtIsNull(blogId)
@@ -561,7 +562,7 @@ public class BlogService {
     public BlogSettingsResponse updateBlogSettings(Long userId, Long blogId, BlogSettingsUpdateRequest req){
         //사용자 검증
         userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> "ACTIVE".equals(account.getStatus()))
+                .filter(account-> com.arlen.persistence.enums.UserStatus.ACTIVE.equals(account.getStatus()))
                 .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
         //블로그 검증
         Blog blog = blogRepository.findForUpdateByBlogIdAndDeletedAtIsNull(blogId)
@@ -597,7 +598,7 @@ public class BlogService {
     public void deleteBlog(Long userId, Long blogId){
         //사용자 검증
         userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> "ACTIVE".equals(account.getStatus()))
+                .filter(account-> com.arlen.persistence.enums.UserStatus.ACTIVE.equals(account.getStatus()))
                 .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
         //블로그 검증
         Blog blog = blogRepository.findForUpdateByBlogIdAndDeletedAtIsNull(blogId)
@@ -614,7 +615,7 @@ public class BlogService {
     public List<DesignDocumentResponse> getDesignDocuments(Long userId, Long blogId, DesignDocumentType type){
         //사용자 검증
         userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> "ACTIVE".equals(account.getStatus()))
+                .filter(account-> com.arlen.persistence.enums.UserStatus.ACTIVE.equals(account.getStatus()))
                 .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
         //블로그 검증
         Blog blog = blogRepository.findByBlogIdAndDeletedAtIsNull(blogId)
@@ -642,7 +643,7 @@ public class BlogService {
     public DesignDocumentResponse createDesignDocument(Long userId, Long blogId, DesignDocumentCreateRequest req){
         //사용자 검증
         userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> "ACTIVE".equals(account.getStatus()))
+                .filter(account-> com.arlen.persistence.enums.UserStatus.ACTIVE.equals(account.getStatus()))
                 .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
         //블로그 검증
         Blog blog = blogRepository.findForUpdateByBlogIdAndDeletedAtIsNull(blogId)
@@ -702,7 +703,7 @@ public class BlogService {
         //블로그 조회
         Blog blog = blogRepository.findBySubdomainAndDeletedAtIsNull(subdomain)
                 .filter( blogEntity -> blogEntity.getVisibility() == BlogVisibility.PUBLIC)
-                .filter(blogEntity -> blogEntity.getLifecycleStatus().equals("ACTIVE"))
+                .filter(blogEntity -> blogEntity.getLifecycleStatus() == BlogLifecycleStatus.ACTIVE)
                 .orElseThrow( () -> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
         //블로그 공개 확인
         BlogPublication publication = blogPublicationRepository.findById(blog.getBlogId())
@@ -715,7 +716,7 @@ public class BlogService {
                 .findByDesignReleaseIdAndDesignDocumentIdAndDocumentType(
                         release.getDesignReleaseId(),
                         documentId,
-                        DesignDocumentType.MODAL.name()
+                        DesignDocumentType.MODAL
                 )
                 .orElseThrow(() -> new ApiException(DesignErrorCode.PUBLIC_PAGE_NOT_FOUND));
 
@@ -741,7 +742,7 @@ public class BlogService {
     ){
         //사용자 검증
         userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> "ACTIVE".equals(account.getStatus()))
+                .filter(account-> com.arlen.persistence.enums.UserStatus.ACTIVE.equals(account.getStatus()))
                 .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
         //블로그 검증
         Blog blog = blogRepository.findForUpdateByBlogIdAndDeletedAtIsNull(blogId)
@@ -796,7 +797,7 @@ public class BlogService {
     public void deleteDesignDocument(Long userId, Long blogId, Long documentId){
         //사용자 검증
         userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> "ACTIVE".equals(account.getStatus()))
+                .filter(account-> com.arlen.persistence.enums.UserStatus.ACTIVE.equals(account.getStatus()))
                 .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
         //블로그 검증
         Blog blog = blogRepository.findForUpdateByBlogIdAndDeletedAtIsNull(blogId)

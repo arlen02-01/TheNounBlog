@@ -1,5 +1,7 @@
 package com.arlen.api_user.post.dto.response;
 
+import com.arlen.persistence.enums.PostStatus;
+
 import java.time.Instant;
 import java.util.Map;
 
@@ -12,7 +14,7 @@ public record PostDraftResponse(
         Long categoryId,
         Map<String, Object> body,
         Long draftVersion,
-        String postStatus,
+        PostStatus postStatus,
         Instant publishedAt
 ) {
 }

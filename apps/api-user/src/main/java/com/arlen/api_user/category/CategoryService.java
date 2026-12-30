@@ -4,6 +4,7 @@ package com.arlen.api_user.category;
 import com.arlen.api_user.category.dto.request.CategoryCreateRequest;
 import com.arlen.api_user.category.dto.request.CategoryUpdateRequest;
 import com.arlen.api_user.category.dto.response.CategoryResponse;
+import com.arlen.api_user.validation.BlogOwnershipValidator;
 import com.arlen.persistence.entity.Blog;
 import com.arlen.persistence.entity.PostCategory;
 import com.arlen.persistence.repository.BlogRepository;
@@ -30,18 +31,11 @@ public class CategoryService {
     public final BlogRepository blogRepository;
     public final PostRepository postRepository;
 
+    private final BlogOwnershipValidator blogOwnershipValidator;
+
     public List<CategoryResponse> getCategories(Long userId, Long blogId) {
-        //사용자 검증
-        userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> "ACTIVE".equals(account.getStatus()))
-                .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
-        //블로그 검증
-        Blog blog = blogRepository.findByBlogIdAndDeletedAtIsNull(blogId)
-                .orElseThrow(()-> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
-        //블로그 owner 사용자 일치 검증
-        if(!Objects.equals(blog.getOwnerUserId(), userId)){
-            throw new ApiException(BlogErrorCode.BLOG_ACCESS_DENIED);
-        }
+
+        blogOwnershipValidator.requireOwnedBlog(userId, blogId);
 
         //카테고리 리스트 호출
         List<PostCategory> categoryList = postCategoryRepository
@@ -60,17 +54,7 @@ public class CategoryService {
     }
 
     public CategoryResponse createCategory(Long userId, Long blogId, CategoryCreateRequest req){
-        //사용자 검증
-        userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> "ACTIVE".equals(account.getStatus()))
-                .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
-        //블로그 검증
-        Blog blog = blogRepository.findByBlogIdAndDeletedAtIsNull(blogId)
-                .orElseThrow(()-> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
-        //블로그 owner 사용자 일치 검증
-        if(!Objects.equals(blog.getOwnerUserId(), userId)){
-            throw new ApiException(BlogErrorCode.BLOG_ACCESS_DENIED);
-        }
+        blogOwnershipValidator.requireOwnedBlog(userId, blogId);
 
         //카테고리 생성 저장
         PostCategory postCategory = new PostCategory();
@@ -100,18 +84,13 @@ public class CategoryService {
 
     @Transactional
     public CategoryResponse updateCategory(
-            Long userId, Long blogId, Long categoryId, CategoryUpdateRequest req){
-        //사용자 검증
-        userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> "ACTIVE".equals(account.getStatus()))
-                .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
-        //블로그 검증
-        Blog blog = blogRepository.findForUpdateByBlogIdAndDeletedAtIsNull(blogId)
-                .orElseThrow(()-> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
-        //블로그 owner 사용자 일치 검증
-        if(!Objects.equals(blog.getOwnerUserId(), userId)){
-            throw new ApiException(BlogErrorCode.BLOG_ACCESS_DENIED);
-        }
+            Long userId,
+            Long blogId,
+            Long categoryId,
+            CategoryUpdateRequest req
+    ){
+
+        blogOwnershipValidator.requireOwnedBlogForUpdate(userId, blogId);
 
         //카테고리 호출 및 수정
         PostCategory postCategory = postCategoryRepository.findByPostCategoryIdAndBlogId(categoryId, blogId)
@@ -137,17 +116,9 @@ public class CategoryService {
 
     @Transactional
     public void deleteCategory(Long userId, Long blogId, Long categoryId){
-        //사용자 검증
-        userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> "ACTIVE".equals(account.getStatus()))
-                .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
-        //블로그 검증
-        Blog blog = blogRepository.findForUpdateByBlogIdAndDeletedAtIsNull(blogId)
-                .orElseThrow(()-> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
-        //블로그 owner 사용자 일치 검증
-        if(!Objects.equals(blog.getOwnerUserId(), userId)){
-            throw new ApiException(BlogErrorCode.BLOG_ACCESS_DENIED);
-        }
+
+        blogOwnershipValidator.requireOwnedBlogForUpdate(userId, blogId);
+
         //카테고리 검증
         PostCategory postCategory = postCategoryRepository.findByPostCategoryIdAndBlogId(categoryId, blogId)
                 .orElseThrow(()-> new ApiException(CategoryErrorCode.CATEGORY_NOT_FOUND));

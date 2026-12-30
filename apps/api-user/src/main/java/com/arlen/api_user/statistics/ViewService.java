@@ -3,6 +3,7 @@ package com.arlen.api_user.statistics;
 import com.arlen.api_user.statistics.dto.response.DailyPageViewResponse;
 import com.arlen.api_user.statistics.dto.response.StatsOverviewResponse;
 import com.arlen.api_user.statistics.dto.response.StatsPostItemResponse;
+import com.arlen.api_user.validation.BlogOwnershipValidator;
 import com.arlen.persistence.entity.Blog;
 import com.arlen.persistence.entity.BlogDailyStat;
 import com.arlen.persistence.entity.PostDailyStat;
@@ -34,23 +35,17 @@ public class ViewService {
     private final UserRepository userRepository;
     private final PostDailyStatRepository postDailyStatRepository;
 
+    private final BlogOwnershipValidator blogOwnershipValidator;
+
     @Transactional
     public void incPageView(Long blogId){
         blogDailyStatRepository.incrementBlogView(blogId, LocalDate.now(ZoneId.of("Asia/Seoul")));
     }
 
     public StatsOverviewResponse getStatsOverview(Long userId, Long blogId, LocalDate from, LocalDate to){
-        //사용자 검증
-        userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> "ACTIVE".equals(account.getStatus()))
-                .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
-        //블로그 검증
-        Blog blog = blogRepository.findByBlogIdAndDeletedAtIsNull(blogId)
-                .orElseThrow(()-> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
-        //블로그 owner 사용자 일치 검증
-        if(!Objects.equals(blog.getOwnerUserId(), userId)){
-            throw new ApiException(BlogErrorCode.BLOG_ACCESS_DENIED);
-        }
+
+        blogOwnershipValidator.requireOwnedBlog(userId, blogId);
+
         //from to 검증
         if(from.isAfter(to)){
             throw new ApiException(StatisticsErrorCode.INVALID_STATS_DATE_RANGE);
@@ -87,17 +82,9 @@ public class ViewService {
     }
 
     public List<StatsPostItemResponse> getPostStats(Long userId, Long blogId, LocalDate from, LocalDate to){
-        //사용자 검증
-        userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> "ACTIVE".equals(account.getStatus()))
-                .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
-        //블로그 검증
-        Blog blog = blogRepository.findByBlogIdAndDeletedAtIsNull(blogId)
-                .orElseThrow(()-> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
-        //블로그 owner 사용자 일치 검증
-        if(!Objects.equals(blog.getOwnerUserId(), userId)){
-            throw new ApiException(BlogErrorCode.BLOG_ACCESS_DENIED);
-        }
+
+        blogOwnershipValidator.requireOwnedBlog(userId, blogId);
+
         //from to 검증
         if(from.isAfter(to)){
             throw new ApiException(StatisticsErrorCode.INVALID_STATS_DATE_RANGE);

@@ -1,6 +1,7 @@
 package com.arlen.persistence.repository;
 
 import com.arlen.persistence.entity.Post;
+import com.arlen.persistence.enums.PostStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -33,8 +34,8 @@ public interface PostRepository extends JpaRepository<Post, Long> {
                                    and r.postId = p.postId 
                where p.blogId = :blogId 
                  and p.deletedAt is null 
-                 and p.visibility = 'PUBLIC' 
-                 and p.postStatus = 'PUBLISHED' 
+                 and p.visibility = com.arlen.persistence.enums.PostVisibility.PUBLIC
+                 and p.postStatus = com.arlen.persistence.enums.PostStatus.PUBLISHED
                  and p.publishedAt is not null 
                order by p.publishedAt desc, p.postId desc 
               """,
@@ -46,8 +47,8 @@ public interface PostRepository extends JpaRepository<Post, Long> {
                                    and r.postId = p.postId 
                where p.blogId = :blogId 
                  and p.deletedAt is null 
-                 and p.visibility = 'PUBLIC' 
-                 and p.postStatus = 'PUBLISHED' 
+                 and p.visibility = com.arlen.persistence.enums.PostVisibility.PUBLIC
+                 and p.postStatus = com.arlen.persistence.enums.PostStatus.PUBLISHED
                  and p.publishedAt is not null 
               """
     )
@@ -115,10 +116,11 @@ public interface PostRepository extends JpaRepository<Post, Long> {
         """)
     Page<Post> findPostsForManagement(
             @Param("blogId") Long blogId,
-            @Param("status") String status,
+            @Param("status") PostStatus status,
             @Param("keyword") String keyword,
             Pageable pageable
     );
+
 
     boolean existsByPostCategoryId(Long postCategoryId);
 

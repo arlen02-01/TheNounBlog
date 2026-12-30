@@ -4,17 +4,15 @@ import com.arlen.api_user.auth.dto.request.SignInRequest;
 import com.arlen.api_user.auth.dto.request.SignUpRequest;
 import com.arlen.api_user.auth.dto.response.MeResponse;
 import com.arlen.persistence.entity.User;
+import com.arlen.persistence.enums.UserStatus;
 import com.arlen.persistence.repository.UserRepository;
 import com.arlen.weberror.ApiException;
 import com.arlen.weberror.auth.AuthErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-
-import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -55,7 +53,7 @@ public class AuthService {
     public Long signIn(SignInRequest req){
         User user = userRepository.findByEmailAndDeletedAtIsNull(req.email())
                 .orElseThrow(()-> new ApiException(AuthErrorCode.INVALID_CREDENTIALS));
-        if(!"ACTIVE".equals(user.getStatus())
+        if(!UserStatus.ACTIVE.equals(user.getStatus())
             || !passwordEncoder.matches(req.password(), user.getPasswordHash())){
             throw new ApiException(AuthErrorCode.INVALID_CREDENTIALS);
         }
@@ -67,7 +65,7 @@ public class AuthService {
             throw new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED);
         }
         User user = userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account -> "ACTIVE".equals(account.getStatus()))
+                .filter(account -> UserStatus.ACTIVE.equals(account.getStatus()))
                 .orElseThrow(() -> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
 
         return new MeResponse(user.getUserId(), user.getNickname(), user.getEmail());

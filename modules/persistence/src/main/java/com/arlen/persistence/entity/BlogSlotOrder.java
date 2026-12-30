@@ -1,7 +1,10 @@
 package com.arlen.persistence.entity;
 
 import jakarta.persistence.Column;
+import com.arlen.persistence.enums.BlogSlotOrderStatus;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -37,8 +40,9 @@ public class BlogSlotOrder {
     @Column(name = "currency", nullable = false, length = 3, columnDefinition = "char(3)")
     private String currency = "KRW";
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "order_status", nullable = false, length = 20)
-    private String orderStatus = "PENDING";
+    private BlogSlotOrderStatus orderStatus = BlogSlotOrderStatus.PENDING;
 
     @Column(name = "payment_provider", length = 40)
     private String paymentProvider;

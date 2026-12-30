@@ -1,7 +1,10 @@
 package com.arlen.persistence.entity;
 
 import jakarta.persistence.Column;
+import com.arlen.persistence.enums.DesignDocumentType;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -30,8 +33,9 @@ public class DesignReleaseDocument {
     @Column(name = "design_document_id", nullable = false)
     private Long designDocumentId;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "document_type", nullable = false, length = 30)
-    private String documentType;
+    private DesignDocumentType documentType;
 
     @Column(name = "route_slug", length = 120)
     private String routeSlug;

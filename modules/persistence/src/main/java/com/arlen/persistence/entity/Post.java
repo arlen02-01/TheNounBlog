@@ -1,7 +1,11 @@
 package com.arlen.persistence.entity;
 
 import jakarta.persistence.Column;
+import com.arlen.persistence.enums.PostStatus;
+import com.arlen.persistence.enums.PostVisibility;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -37,11 +41,13 @@ public class Post {
     @Column(name = "slug", nullable = false, length = 180)
     private String slug;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "post_status", nullable = false, length = 20)
-    private String postStatus = "DRAFT";
+    private PostStatus postStatus = PostStatus.DRAFT;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "visibility", nullable = false, length = 20)
-    private String visibility = "PUBLIC";
+    private PostVisibility visibility = PostVisibility.PUBLIC;
 
     @Column(name = "draft_version", nullable = false)
     private Long draftVersion = 1L;

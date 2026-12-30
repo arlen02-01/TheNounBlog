@@ -1,7 +1,10 @@
 package com.arlen.persistence.entity;
 
 import jakarta.persistence.Column;
+import com.arlen.persistence.enums.VisitReferrerType;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -32,8 +35,9 @@ public class VisitEvent {
     @Column(name = "visitor_key", length = 64, columnDefinition = "char(64)")
     private String visitorKey;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "referrer_type", nullable = false, length = 20)
-    private String referrerType = "DIRECT";
+    private VisitReferrerType referrerType = VisitReferrerType.DIRECT;
 
     @Column(name = "referrer_domain", length = 255)
     private String referrerDomain;

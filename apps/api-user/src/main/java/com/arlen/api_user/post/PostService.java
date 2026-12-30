@@ -3,8 +3,12 @@ package com.arlen.api_user.post;
 import com.arlen.api_user.post.dto.request.PostCreateRequest;
 import com.arlen.api_user.post.dto.request.PostUpdateRequest;
 import com.arlen.api_user.post.dto.response.*;
+import com.arlen.api_user.validation.BlogOwnershipValidator;
 import com.arlen.persistence.entity.*;
+import com.arlen.persistence.enums.BlogLifecycleStatus;
 import com.arlen.persistence.enums.BlogVisibility;
+import com.arlen.persistence.enums.PostStatus;
+
 import com.arlen.persistence.repository.*;
 import com.arlen.weberror.ApiException;
 import com.arlen.weberror.CommonErrorCode;
@@ -21,7 +25,6 @@ import org.springframework.stereotype.Service;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -34,21 +37,15 @@ public class PostService {
     public final PostPublicationRepository postPublicationRepository;
     public final PostDailyStatRepository postDailyStatRepository;
 
+    private final BlogOwnershipValidator blogOwnershipValidator;
+
     public PostWriteResponse createPostDraft(
             Long userId,
             Long blogId,
-            PostCreateRequest req) {
-        //사용자 검증
-        userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> "ACTIVE".equals(account.getStatus()))
-                .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
-        //블로그 검증
-        Blog blog = blogRepository.findByBlogIdAndDeletedAtIsNull(blogId)
-                .orElseThrow(()-> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
-        //블로그 owner 사용자 일치 검증
-        if(!Objects.equals(blog.getOwnerUserId(), userId)){
-            throw new ApiException(BlogErrorCode.BLOG_ACCESS_DENIED);
-        }
+            PostCreateRequest req
+    ) {
+
+        blogOwnershipValidator.requireOwnedBlog(userId, blogId);
 
         //포스트 검증
         Post post = new Post();
@@ -88,17 +85,9 @@ public class PostService {
     }
 
     public PostDraftResponse getPostDraft(Long userId, Long blogId, Long postId) {
-        //사용자 검증
-        userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> "ACTIVE".equals(account.getStatus()))
-                .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
-        //블로그 검증
-        Blog blog = blogRepository.findByBlogIdAndDeletedAtIsNull(blogId)
-                .orElseThrow(()-> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
-        //블로그 owner 사용자 일치 검증
-        if(!Objects.equals(blog.getOwnerUserId(), userId)){
-            throw new ApiException(BlogErrorCode.BLOG_ACCESS_DENIED);
-        }
+
+        blogOwnershipValidator.requireOwnedBlog(userId, blogId);
+
         //포스트 검증
         Post post = postRepository.findByBlogIdAndPostIdAndDeletedAtIsNull(blogId, postId)
                 .orElseThrow(()->new ApiException(PostErrorCode.POST_NOT_FOUND));
@@ -119,17 +108,9 @@ public class PostService {
 
     @Transactional
     public PostWriteResponse updatePostDraft(Long userId, Long blogId, Long postId, PostUpdateRequest req) {
-        //사용자 검증
-        userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> "ACTIVE".equals(account.getStatus()))
-                .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
-        //블로그 검증
-        Blog blog = blogRepository.findByBlogIdAndDeletedAtIsNull(blogId)
-                .orElseThrow(()-> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
-        //블로그 owner 사용자 일치 검증
-        if(!Objects.equals(blog.getOwnerUserId(), userId)){
-            throw new ApiException(BlogErrorCode.BLOG_ACCESS_DENIED);
-        }
+
+        blogOwnershipValidator.requireOwnedBlog(userId, blogId);
+
         //포스트 검증
         Post post = postRepository.findByBlogIdAndPostIdAndDeletedAtIsNull(blogId, postId)
                 .orElseThrow(()->new ApiException(PostErrorCode.POST_NOT_FOUND));
@@ -184,17 +165,9 @@ public class PostService {
 
     @Transactional
     public PostPublishResponse publishPost(Long userId, Long blogId, Long postId) {
-        //사용자 검증
-        userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> "ACTIVE".equals(account.getStatus()))
-                .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
-        //블로그 검증
-        Blog blog = blogRepository.findByBlogIdAndDeletedAtIsNull(blogId)
-                .orElseThrow(()-> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
-        //블로그 owner 사용자 일치 검증
-        if(!Objects.equals(blog.getOwnerUserId(), userId)){
-            throw new ApiException(BlogErrorCode.BLOG_ACCESS_DENIED);
-        }
+
+        blogOwnershipValidator.requireOwnedBlog(userId, blogId);
+
         //포스트 검증
         Post post = postRepository.findForPublish(blogId, postId)
                 .orElseThrow(()->new ApiException(PostErrorCode.POST_NOT_FOUND));
@@ -221,7 +194,7 @@ public class PostService {
         postPublicationRepository.save(postPublication);
 
         //공개발행 성공 후 post 발행 상태 시각 갱신
-        post.setPostStatus("PUBLISHED");
+        post.setPostStatus(PostStatus.PUBLISHED);
         if(post.getPublishedAt() == null){
             post.setPublishedAt(Instant.now());
         }
@@ -238,13 +211,13 @@ public class PostService {
         //블로그 활성 및 공개 상태 검증
         Blog blog = blogRepository.findBySubdomainAndDeletedAtIsNull(subdomain)
                 .filter( blogEntity -> blogEntity.getVisibility() == BlogVisibility.PUBLIC)
-                .filter(blogEntity -> blogEntity.getLifecycleStatus().equals("ACTIVE"))
+                .filter(blogEntity -> blogEntity.getLifecycleStatus() == BlogLifecycleStatus.ACTIVE)
                 .orElseThrow( () -> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
 
         Post post = postRepository.findByBlogIdAndSlugAndDeletedAtIsNull(blog.getBlogId(), slug)
-                .filter(p->p.getPostStatus().equals("PUBLISHED"))
+                .filter(p->p.getPostStatus() == PostStatus.PUBLISHED)
                 .filter(p->p.getPublishedAt()!=null)
-                .filter(p->p.getVisibility().equals("PUBLIC"))
+                .filter(p->p.getVisibility() == com.arlen.persistence.enums.PostVisibility.PUBLIC)
                 .orElseThrow( () -> new ApiException(PostErrorCode.POST_NOT_FOUND));
 
         PostPublication postPublication = postPublicationRepository.findByPostId(post.getPostId())
@@ -270,7 +243,7 @@ public class PostService {
         //블로그 활성 및 공개 상태 검증
         Blog blog = blogRepository.findBySubdomainAndDeletedAtIsNull(subdomain)
                 .filter( blogEntity -> blogEntity.getVisibility() == BlogVisibility.PUBLIC)
-                .filter(blogEntity -> blogEntity.getLifecycleStatus().equals("ACTIVE"))
+                .filter(blogEntity -> blogEntity.getLifecycleStatus() == BlogLifecycleStatus.ACTIVE)
                 .orElseThrow( () -> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
 
 
@@ -297,25 +270,25 @@ public class PostService {
         );
     }
 
-    public PostListResponse<PostListItemResponse> getPosts(Long userId, Long blogId, String status, String keyword, int page, int size) {
-        //사용자 검증
-        userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> "ACTIVE".equals(account.getStatus()))
-                .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
-        //블로그 검증
-        Blog blog = blogRepository.findByBlogIdAndDeletedAtIsNull(blogId)
-                .orElseThrow(()-> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
-        //블로그 owner 사용자 일치 검증
-        if(!Objects.equals(blog.getOwnerUserId(), userId)){
-            throw new ApiException(BlogErrorCode.BLOG_ACCESS_DENIED);
-        }
+    public PostListResponse<PostListItemResponse> getPosts(
+            Long userId,
+            Long blogId,
+            String status,
+            String keyword,
+            int page,
+            int size
+    ) {
+
+        blogOwnershipValidator.requireOwnedBlog(userId, blogId);
 
         //페이지 사이즈 검증
         if (page < 0 || size < 1 || size > 100) {
             throw new ApiException(CommonErrorCode.VALIDATION_FAILED);
         }
-        //status 검증 *****추후 이넘으로 리펙토링 예정
-        if (!Set.of("ALL", "DRAFT", "PUBLISHED").contains(status)) {
+        PostStatusFilter statusFilter;
+        try {
+            statusFilter = PostStatusFilter.valueOf(status);
+        } catch (IllegalArgumentException e) {
             throw new ApiException(CommonErrorCode.VALIDATION_FAILED);
         }
 
@@ -327,7 +300,7 @@ public class PostService {
         var postList = postRepository
                 .findPostsForManagement(
                         blogId,
-                        status.equals("ALL")?null:status,
+                        statusFilter.postStatus(),
                         normalizedKeyword,
                         PageRequest.of(page,size));
 
@@ -354,17 +327,9 @@ public class PostService {
 
     @Transactional
     public void deletePost(Long userId, Long blogId, Long postId) {
-        //사용자 검증
-        userRepository.findByUserIdAndDeletedAtIsNull(userId)
-                .filter(account-> "ACTIVE".equals(account.getStatus()))
-                .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
-        //블로그 검증
-        Blog blog = blogRepository.findByBlogIdAndDeletedAtIsNull(blogId)
-                .orElseThrow(()-> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
-        //블로그 owner 사용자 일치 검증
-        if(!Objects.equals(blog.getOwnerUserId(), userId)){
-            throw new ApiException(BlogErrorCode.BLOG_ACCESS_DENIED);
-        }
+
+        blogOwnershipValidator.requireOwnedBlog(userId, blogId);
+
         //포스트 검증
         Post post = postRepository.findForPublish(blogId, postId)
                 .orElseThrow(()->new ApiException(PostErrorCode.POST_NOT_FOUND));

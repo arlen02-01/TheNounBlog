@@ -1,5 +1,6 @@
 package com.arlen.persistence.entity;
 
+import com.arlen.persistence.enums.BlogLifecycleStatus;
 import com.arlen.persistence.enums.BlogVisibility;
 import jakarta.persistence.*;
 
@@ -35,8 +36,9 @@ public class Blog {
     @Column(name = "visibility", nullable = false, length = 20)
     private BlogVisibility visibility = BlogVisibility.PRIVATE;
 
+    @Enumerated(EnumType.STRING)
     @Column(name = "lifecycle_status", nullable = false, length = 20)
-    private String lifecycleStatus = "ACTIVE";
+    private BlogLifecycleStatus lifecycleStatus = BlogLifecycleStatus.ACTIVE;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, columnDefinition = "timestamp(3) with time zone")
