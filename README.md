@@ -1,77 +1,231 @@
-# The Noun Blog
+# The Noun Blog · Backend
 
-블록 편집기로 개인 블로그를 만들고 발행하는 웹 서비스입니다. 사용자는 블로그 주소를 만들고, 페이지·모달과 게시글을 편집한 뒤 공개할 내용을 선택해 발행할 수 있습니다. 이 저장소는 프로젝트의 백엔드 API를 담고 있습니다.
+사용자가 페이지와 모달을 블록으로 편집하고 게시글을 발행하는 개인 블로그 서비스입니다. 편집자가 초안을 바꾸는 동안에도 방문자는 마지막 발행본을 봅니다. 이 저장소에는 **백엔드 API, PostgreSQL 마이그레이션, 성능 비교 도구**가 있습니다. 편집기와 방문자 화면은 별도 프로젝트입니다.
 
-**개인 프로젝트 · 2026.11.23 시작 · 2026.12.16 진행 상황 기준**
+개인 프로젝트 · 2026년 11월 23일 시작 · 2026년 12월 30일 기준
 
-## 주요 기능
-
-| 영역 | 구현 내용 |
-| --- | --- |
-| 계정·블로그 | 이메일 가입·로그인, 세션·CSRF, 소유자 권한 확인, 블로그 생성·설정·논리 삭제 |
-| 디자인 편집 | 페이지·모달과 블록을 편집하고 작업본 저장, 버전 비교로 오래된 작업본의 덮어쓰기 방지 |
-| 발행과 공개 조회 | 디자인 스냅샷과 게시글 리비전을 발행하고, 방문자는 현재 발행본 조회 |
-| 게시글·카테고리 | 초안 작성·수정·발행, 계층형 카테고리 관리, 공개 게시글 조회 |
-| 미디어·탐색 | 이미지 업로드와 공개 발행본에 연결된 이미지 제공, 공개 블로그·게시글 검색 |
-| 통계·추천 | 블로그·게시글의 일별 조회수 기록, 소유자용 기간 통계, 최근 7일·30일·전체 기간 추천 |
-
-## 기술과 구조
-
-Java 17, Spring Boot 4.1, Spring Security, Spring Data JPA, PostgreSQL 17, Flyway, Docker Compose, Gradle Wrapper, k6를 사용합니다.
-
-| 모듈 | 역할 |
-| --- | --- |
-| `apps/api-user` | REST API, 인증, 유스케이스와 트랜잭션 |
-| `modules/persistence` | JPA 엔티티·리포지토리, Flyway 마이그레이션 |
-| `modules/web-error` | 공통 오류 응답과 기능별 오류 코드 |
-
-## 주요 설계 결정
-
-- **계정당 블로그 3개 제한** · 같은 계정의 생성 요청이 동시에 한도를 확인할 수 있으므로, 사용자 행에 비관적 쓰기 락을 건 뒤 개수 조회와 생성을 같은 트랜잭션에서 처리합니다. 한도에 도달하면 `409 BLOG_LIMIT_REACHED`를 반환합니다.
-- **작업본과 공개본 분리** · 편집 중에도 방문자는 기존 발행본을 봅니다. 디자인 발행 시 페이지·모달을 한 릴리스의 스냅샷으로 저장하고, 현재 공개본을 가리키는 참조를 같은 트랜잭션에서 교체합니다. 게시글은 발행 리비전으로 공개 내용을 관리합니다.
-- **조회수 집계** · 조회 성공 시 날짜별 카운터를 갱신하고, 추천 API는 선택한 기간의 조회수를 합산해 상위 5건을 반환합니다.
-
-## 진행 상황과 검증
-
-- **MVP** · 위 기능 구현 완료. `main`에서 백엔드 코드 실행 가능. 비교 기준 소스는 [`mvp-baseline` 태그](https://github.com/arlen02-01/TheNounBlog/tree/mvp-baseline)에 보관했습니다.
-- **1차 리팩터링** · 로컬 작업본에서 블로그 소유권 검증 공통화와 상태·유형의 enum 전환을 마쳤습니다. 소유권 검증을 5개 서비스의 25개 호출부에 적용했고, 새 공통 클래스를 포함해 변경 파일에서 115줄 줄었습니다. enum 전환 후 Spring 기동과 기존 DB를 사용한 읽기 전용 검증을 통과했습니다.
-- **후속 작업** · 공개 블로그 조회 6곳의 중복 정리, `BlogService`의 공개 조회·작업본 편집·발행 책임 분리, 추천 게시글 집계 SQL의 실행 계획 확인. 블로그 생성은 정상 요청의 DB 저장을 확인했고, 생성 한도의 동시 요청 테스트는 후속 검증 항목입니다.
-
-### 1차 리팩터링 전후 측정
-
-블로그 5,475개, 게시글 32,850개가 포함된 3년치 가상 운영 데이터를 사용했습니다. k6는 추천 API마다 `ALL_TIME`, 초당 10건, 20 VU 조건에서 30초 예열 후 60초 본측정을 세 번 실행했습니다.
-
-| 지표 | MVP | 1차 리팩터링 후 |
-| --- | ---: | ---: |
-| 추천 블로그 p95 중앙값 | 81.66ms | 82.52ms |
-| 추천 게시글 p95 중앙값 | 약 1.02초 | 약 1.48초 |
-| Gradle 클린 빌드 중앙값 | 11.842초 | 12.247초 |
-
-p95는 각 회차의 p95를 구한 뒤 중앙값으로 요약했습니다. 리팩터링 후 본측정은 실제 요청 3,603건 모두 HTTP 200이었고, 게시글 1회차에서 예정된 요청 1건을 시작하지 못했습니다. 게시글 응답 시간의 회차별 편차와 지연 원인은 추가 확인 대상으로 기록했습니다. 클린 빌드는 같은 날 동일한 Docker JDK 환경에서 버전별로 세 번 측정했습니다.
+[로컬 실행](#로컬-실행) · [설계](#설계) · [API](#api) · [측정 결과](#측정-결과) · [테스트](#테스트) · [작업별 기록](#작업별-기록)
 
 ## 로컬 실행
 
-Git과 Docker Desktop 또는 Docker Compose가 설치된 환경에서 실행합니다.
+Git과 Docker Compose가 필요합니다. 새 환경에서는 저장소 루트에서 다음 명령을 실행하세요. 예시는 Windows PowerShell 기준입니다.
 
 ```powershell
 git clone https://github.com/arlen02-01/TheNounBlog.git
 Set-Location TheNounBlog
 docker compose up --build -d
 docker compose ps
-curl.exe "http://127.0.0.1:8080/public/posts/popular?period=ALL_TIME"
+docker compose logs --tail 80 api-user
 ```
 
-기본 포트는 백엔드 `8080`, PostgreSQL `5432`입니다. 시작 시 Flyway가 스키마를 적용하며, 공개 게시글 데이터가 비어 있으면 추천 목록도 빈 배열로 응답합니다.
+기존 DB 볼륨이 있다면 기동 전에 [이관 주의사항](#데이터베이스-이관)을 확인하세요. API 기동 로그를 확인한 뒤 다음 요청으로 연결을 점검합니다.
 
-## AI 협업과 작업 기록
+```powershell
+$base = 'http://127.0.0.1:8080'
+Invoke-RestMethod "$base/public/posts/popular?period=ALL_TIME"
+Invoke-RestMethod "$base/public/blogs/popular?period=LAST_7_DAYS"
+Invoke-RestMethod "$base/search?q=Spring&type=ALL&page=0&size=20"
+```
 
-OpenAI Codex를 설계 검토, 코드 리뷰, 변경 구현, 테스트 보조에 사용했습니다. [작업 규칙](AGENTS.md)에 따라 관련 문서와 코드를 먼저 확인하고, 변경 범위를 검토한 뒤 승인된 작업을 진행했습니다. 변경 결과에는 실행한 테스트와 결과, 추가 검증 항목을 기록했습니다.
+새 DB에는 발행된 글이 없어 추천 목록이 비어 있을 수 있습니다. 브라우저에서 루트 주소로 접속해도 편집기 화면이 나오지 않습니다. 종료할 때 `docker compose down`을 사용하면 PostgreSQL과 이미지 볼륨은 유지됩니다.
 
-## 문서
+### 설정
+
+기본 포트는 API 8080, PostgreSQL 5432입니다. 필요하면 [예제 파일](.env.example)을 복사해 로컬 `.env`를 만드세요. 기존 파일은 덮어쓰지 마세요.
+
+| 변수 | 용도 |
+| --- | --- |
+| `APP_PORT`, `POSTGRES_PORT` | 로컬에서 접근할 포트 |
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Compose DB 초기화 및 API 연결 |
+| `BLOG_PUBLIC_DOMAIN` | 공개 검색 결과의 블로그 주소에 사용할 도메인 |
+| `MEDIA_SIGNING_KEY` | 최소 32바이트 무작위 키를 표준 Base64로 인코딩한 값. 여러 인스턴스가 같은 키를 사용해야 함 |
+| `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | JVM을 직접 실행할 때의 DB 연결 설정. [application.yml](apps/api-user/src/main/resources/application.yml) 참고 |
+
+로컬에서 서명 키를 생략하면 서버 시작 시 임시 키를 생성합니다. 재시작하면 기존 서명이 무효화됩니다. 개발용 DB 기본값은 배포 환경에 사용하지 마세요. 키와 세션 쿠키, 서명 URL은 로그나 Git에 남기지 않습니다.
+
+### JVM에서 직접 실행
+
+JDK 17과 저장소의 Gradle Wrapper를 사용합니다. 아직 Compose로 API를 실행 중이면 먼저 해당 서비스를 중지해 포트 충돌을 피하세요. DB 접속 설정을 바꿨다면 JVM 환경 변수도 맞춰야 합니다.
+
+```powershell
+docker compose up -d --wait postgres
+.\gradlew.bat :apps:api-user:bootRun
+```
+
+macOS·Linux에서는 `./gradlew :apps:api-user:bootRun`을 사용합니다. 실행 가능한 JAR은 `:apps:api-user:bootJar`로 빌드합니다.
+
+## 설계
+
+Java 17 · Spring Boot 4.1.0 · Spring Security · Spring Data JPA · PostgreSQL 17 · Flyway
+
+| 모듈 | 책임 |
+| --- | --- |
+| [apps/api-user](apps/api-user) | REST API, 세션 인증, 입력 검증, 유스케이스와 트랜잭션, 집계 스케줄러 |
+| [modules/persistence](modules/persistence) | 엔티티, 리포지토리, 읽기 전용 Projection, Flyway SQL |
+| [modules/web-error](modules/web-error) | HTTP 오류 응답과 도메인별 오류 코드 |
+| [modules/common](modules/common) · [modules/domain](modules/domain) | Gradle에서 분리한 공통·도메인 모듈. 현재 주요 유스케이스는 api-user에 위치 |
+
+### 편집과 발행
+
+```mermaid
+flowchart LR
+  A[편집 요청] --> B[소유권과 버전 확인]
+  B --> C[블록 정의와 트리 검증]
+  C --> D[(문서별 JSONB 초안)]
+  D -->|디자인 발행| E[페이지와 모달 스냅샷]
+  E --> F[현재 발행본 포인터]
+  F --> G[공개 페이지와 모달]
+  G --> H[참조 이미지 URL 일괄 발급]
+```
+
+- **검증 단위와 저장 단위**를 구분했습니다. 블록 정의는 허용 속성, 버전과 자식 허용 여부를 관리합니다. 초안 저장 시 문서 안에서 부모 키와 순환을 검사하고, 연결된 미디어와 문서가 해당 블로그에 속하는지 검증합니다. 저장은 블록마다 행을 갱신하지 않고 문서 단위로 수행합니다.
+- **디자인 발행**은 블로그 단위입니다. 페이지와 모달을 한 릴리스에 저장하고 공개 포인터를 같은 트랜잭션에서 교체합니다. 게시글은 별도 리비전으로 발행합니다. 소유자에게는 초안을, 방문자에게는 공개 리비전의 제목과 본문을 제공합니다.
+- **동시 편집과 생성**에서는 작업본 버전을 대조합니다. 계정당 기본 블로그 한도 3개를 검사할 때는 사용자 행에 비관적 쓰기 잠금을 걸고 개수 확인과 생성을 한 트랜잭션에서 처리합니다.
+- **공개 이미지**는 문서의 이미지 ID를 모아 같은 블로그의 미삭제 파일만 일괄 조회합니다. 응답의 `mediaUrls`를 사용하면 이미지 요청마다 공개 문서 JSON을 다시 읽지 않습니다. 로컬 구현은 서명과 만료를 확인하고 파일을 읽습니다. 기존 이미지 경로도 호환을 위해 유지합니다.
+
+> 이미 발급한 URL은 블로그 삭제, 비공개 전환, 재발행 후에도 발급 시점부터 최대 5분간 사용할 수 있습니다. 파일이 실제로 사라지면 읽을 수 없습니다. [서명 키와 접근 정책](docs/security.md)
+
+### 추천과 통계
+
+추천은 공개 조건을 충족하는 블로그·게시글을 조회수 내림차순, 동점이면 ID 오름차순으로 최대 5건 반환합니다. 두 집계 작업은 서로 다른 상태 행을 잠급니다.
+
+| 기간 | 조회 방식 |
+| --- | --- |
+| `TODAY` | 서울 기준 오늘의 일별 통계 |
+| `LAST_7_DAYS` | 어제까지의 6일 요약 + 오늘 |
+| `LAST_30_DAYS` | 어제까지의 29일 요약 + 오늘 |
+| `ALL_TIME` | 어제까지의 누적값 + 오늘 |
+
+요약과 오늘 중 한쪽에만 기록이 있어도 포함하도록 FULL OUTER JOIN합니다. 어제까지 집계가 끝나지 않았으면 일별 원본으로 계산합니다. 서버 시작과 매일 00:05에 집계를 시도하고 실패 시 00:10, 00:15에 재시도합니다. 차감할 날짜의 반영 이력이 어긋나면 해당 ID를 다시 계산합니다. 매월 1일 01:00에 전체 정합성 검사를 예약합니다. 모두 서울 시간 기준입니다.
+
+소유자 통계는 사용자가 시작일과 종료일을 임의로 지정할 수 있습니다. 기간이 고정된 추천 요약을 강제로 적용하지 않고 블로그와 날짜 범위로 원본을 조회합니다. 게시글이 많고 기간이 길면 이 경로도 느려질 수 있습니다.
+
+## API
+
+변경 요청은 세션 쿠키와 CSRF 헤더를 사용합니다. `GET /auth`에서 받은 `headerName`과 `token`으로 요청 헤더를 구성하고 같은 세션을 유지하세요. 로그인하면 세션 ID가 바뀔 수 있으므로 반환된 쿠키를 반영하고 CSRF 값을 다시 받습니다. 오류 응답은 `application/problem+json` 형식이며 클라이언트는 `code`로 분기합니다.
+
+| 기능 | 대표 요청 | 접근 범위 |
+| --- | --- | --- |
+| 가입·로그인 | `POST /auth/signup`, `POST /auth/login` | 비로그인, CSRF 필요 |
+| 내 계정·블로그 | `GET /auth/me`, `GET /blogs`, `POST /blogs/create` | 로그인 |
+| 블록 정의 | `GET /block-definitions` | 로그인 |
+| 디자인 편집 | `GET·PUT /blogs/{id}/documents/{documentId}/draft` | 소유자 |
+| 디자인 발행 | `POST /blogs/{id}/design/publish` | 소유자 |
+| 글 관리 | `GET·POST /blogs/{id}/posts`, `POST /blogs/{id}/posts/{postId}/publish` | 소유자 |
+| 이미지·분류 | `POST /blogs/{id}/media`, `GET /blogs/{id}/categories` | 소유자 |
+| 기간 통계 | `GET /blogs/{id}/stats/overview`, `GET /blogs/{id}/stats/posts` | 소유자, from·to |
+| 공개 디자인 | `GET /public/blogs/{subdomain}/pages/{slug}`, `GET /public/blogs/{subdomain}/modals/{documentId}` | 공개 발행본 |
+| 공개 게시글 | `GET /public/blogs/{subdomain}/posts/{slug}` | 공개 발행본 |
+| 검색·추천 | `GET /search`, `GET /public/blogs/popular`, `GET /public/posts/popular` | 공개 |
+
+검색은 0부터 시작하는 페이지 번호를 사용하며 기본 20건, 최대 100건입니다. 전체 건수를 계산하지 않고 표시할 페이지 범위의 끝을 판단할 만큼만 추가 조회합니다. 결과가 없으면 `startPage=0`, `endPage=-1`, `hasNext=false`입니다. [세부 계약과 오류 코드](docs/api-convention.md)
+
+## 데이터베이스 이관
+
+[Flyway SQL](modules/persistence/src/main/resources/db/migration)은 애플리케이션 시작 시 적용되며 Hibernate는 엔티티 매핑을 검증합니다. 이미 적용한 마이그레이션은 수정하지 않습니다.
+
+| 버전 | 변경 |
+| --- | --- |
+| V1–V3 | 기본 스키마와 디자인 발행 문서의 JSONB |
+| V4–V5 | 게시글 조회수 요약·반영 이력·상태, 기간별 부분 인덱스 |
+| V6 | 기존 초안 블록을 문서별 JSONB로 이관 |
+| V7 | 블록 정의와 버전 관리 |
+| V8 | 기존 `design_blocks` 테이블 제거 |
+| V9 | 블로그 조회수 요약·반영 이력과 인덱스 |
+
+**V8은 이전 테이블을 삭제합니다.** 기존 환경에서는 이전 버전의 쓰기를 중지하고 DB와 미디어를 백업한 뒤, 복원본에서 먼저 이관하세요. 블록 개수뿐 아니라 부모 키, 속성, 미디어 참조, 발행 스냅샷과 조회수 합계를 대조합니다. 기존 실행 파일만 되돌려서는 삭제된 테이블이 복구되지 않습니다. [DB 설계](docs/database.md) · [복원본 검증](docs/testing.md)
+
+## 측정 결과
+
+아래 값은 동일한 조건 안에서 이전 구현과 변경 구현을 비교한 로컬 실험입니다. 각 기능을 개선한 시점의 결과이므로 행 사이의 절대 시간을 직접 비교하지 마세요.
+
+| 측정 구간 | 조건 | 기존 평균 | 개선 평균 | 감소율 |
+| --- | --- | ---: | ---: | ---: |
+| 관리 게시글 목록 HTTP | 초안 100 KiB, 20건 | 72.41 ms | 11.56 ms | 84.0% |
+| 공개 게시글 상세 HTTP | 초안 100 KiB, 발행 본문 약 1 KiB | 27.44 ms | 15.36 ms | 44.0% |
+| 공개 디자인 HTTP | 300블록, 이미지 서명 도입 전 | 12.55 ms | 8.07 ms | 35.7% |
+| 블로그 추천 SQL | 전체 기간, 일별 480,429행 | 168.69 ms | 19.97 ms | 88.2% |
+| 카테고리 삭제 중 게시글 참조 검사 SQL | 미참조, 게시글 32,850개 | 2.212 ms | 0.063 ms | 97.2% |
+| 브라우저 전체 이미지 표시 | 94 KiB PNG 20개, 캐시 없음 | 115.79 ms | 94.57 ms | 18.3% |
+
+### 결과를 해석하는 기준
+
+- **HTTP**는 테스트 전용 복제 DB와 같은 JVM에서 기존·변경 구현을 예열한 뒤 초당 10회, 10초씩 ABBA 순서로 실행한 가중평균입니다. 게시글 목록은 초안 1 KiB에서 12.8%, 100 KiB에서 84.0% 단축됐습니다. 목록에 쓰지 않는 본문 크기가 영향을 미쳤습니다.
+- **SQL**은 PostgreSQL 실행시간입니다. 블로그 추천은 기준일을 고정하고 방식별 4회, 게시글 참조 검사는 20회씩 측정했습니다. 후자는 기존 복합 인덱스의 첫 열인 블로그 ID로 후보를 41행까지 줄였습니다. 삭제 API 전체 시간이 97.2% 줄었다는 의미는 아닙니다.
+- **브라우저**는 별도 프론트 빌드와 Chrome에서 탐색 시작부터 모든 이미지가 디코딩되고 표시되는 시점까지 근사한 값입니다. 1·5·20개 조건에서 방식별 30회씩 총 180회를 비교했습니다. 이미지 20개에서 페이지 API 평균은 9.77→12.11ms로 늘었지만, 이미지 요청의 SELECT는 80회에서 0회로 줄었습니다. 전체 표시 p95는 127.70→99.80ms였습니다.
+- **보류한 최적화**도 있습니다. 매일 모든 글에 조회가 발생한 3년치 게시글 통계는 100개에서 평균 49.67ms, 1,000개에서 443.62ms였습니다. 임의 기간 지원을 위해 직접 집계를 유지했습니다. 장기간 조회가 빈번해지면 실제 사용 분포로 다시 판단할 항목입니다.
+
+[초기 MVP와 1차 리팩터링의 비교 기록](https://github.com/arlen02-01/TheNounBlog/blob/e910094/README.md)에는 추천 게시글의 p95가 늘어난 실험도 남아 있습니다. 그 실험은 API p95의 회차별 중앙값입니다. 위 표의 SQL 평균과 측정 기준이 다릅니다.
+
+## 테스트
+
+### 빠른 검증
+
+```powershell
+.\gradlew.bat :apps:api-user:test --tests "*PublicSearchServiceTest" --tests "*BlockPropsValidatorTest" --tests "*MediaUrlTest"
+.\gradlew.bat :apps:api-user:bootJar
+```
+
+위 명령에 포함된 검색·블록·서명 URL 테스트는 총 23개입니다. 전체 `./gradlew :apps:api-user:test`에는 Spring 기동 검증도 포함됩니다. 테스트용 PostgreSQL을 준비하고 접속 대상을 확인하세요. 기동 과정에서 Flyway가 실행됩니다.
+
+### 복제 DB에서 API와 실행계획 확인
+
+Windows PowerShell, Docker Compose, JDK 17, Node.js 24를 준비합니다. 부하 측정 모드는 k6도 필요합니다. 실행 전 [테스트와 데이터 준비 절차](docs/testing.md)를 확인하세요.
+
+```powershell
+docker compose up -d --wait postgres
+# 전용 V8 템플릿이 없을 때만 최초 한 번 실행
+.\load-tests\run-suite.ps1 -Mode PrepareV8
+$env:SUITE_USE_V8 = '1'
+.\load-tests\run-suite.ps1 -Mode Smoke
+.\load-tests\run-suite.ps1 -Mode Plans
+```
+
+벤치마크 템플릿은 블로그 5,475개와 게시글 32,850개가 있는 합성 데이터입니다. 실행마다 복제한 뒤 최신 마이그레이션을 적용합니다. 기본 앱 포트와 별개로 테스트 서버는 기본 18182를 사용합니다. 결과는 Git에서 제외한 `load-tests/results/` 아래에 생성됩니다. 원본 데이터가 있는 DB에서 시드 SQL을 직접 실행하지 마세요.
+
+브라우저 실험은 백엔드만으로 실행할 수 없습니다. 별도 프론트의 빌드 결과 경로를 `FRONTEND_DIST`로, 설치된 playwright-core 모듈 경로를 `PLAYWRIGHT_CORE`로 지정합니다. 이 실험에는 Chrome이 필요합니다. 검색 비교는 과거 MVP 소스를 읽으므로 Git 이력이 있는 체크아웃을 사용하세요.
+
+| 모드 | 검증 목적 |
+| --- | --- |
+| `Smoke`, `Plans` | 주요 API 43개 회귀 검사와 실행계획·버퍼 확인 |
+| `SearchAB`, `PostListAB`, `PostDetailAB`, `DesignAB` | 검색 경계, 게시글 조회, 공개 디자인의 변경 전후 비교 |
+| `DraftPlans`, `DraftMeasure`, `MigrationCheck` | 초안 저장 SQL, 블록 수별 지연과 이관 정합성 |
+| `BlogCheck`, `StatsCheck` | 추천 누락분 복구와 통계 범위별 부하 |
+| `MediaAB`, `PageMediaAB` | 이미지 단일 요청과 실제 브라우저 전체 표시 시간. 후자는 별도 프론트 빌드, Chrome, Playwright 필요 |
+
+## 작업별 기록
+
+`main`은 아래 작업을 순서대로 적용한 통합본입니다. 각 브랜치는 직전 작업을 포함합니다. 문서에서 변경 이유와 검증 결과를, 브랜치에서 그 시점의 코드를 볼 수 있습니다.
+
+| 순서 | 작업 설명 | 브랜치 |
+| ---: | --- | --- |
+| 1 | [소유권 검증 공통화와 상태 타입 정리](docs/changes/01-ownership-enums.md) | [refactor/01-ownership-enums](https://github.com/arlen02-01/TheNounBlog/tree/refactor/01-ownership-enums) |
+| 2 | [게시글 추천의 과거 조회수 사전집계](docs/changes/02-post-ranking.md) | [perf/02-post-ranking](https://github.com/arlen02-01/TheNounBlog/tree/perf/02-post-ranking) |
+| 3 | [통합 검색의 전체 건수 조회 제거](docs/changes/03-search-window.md) | [perf/03-search-window](https://github.com/arlen02-01/TheNounBlog/tree/perf/03-search-window) |
+| 4 | [디자인 초안 JSONB 저장과 블록 정의 검증](docs/changes/04-design-jsonb.md) | [feat/04-design-jsonb](https://github.com/arlen02-01/TheNounBlog/tree/feat/04-design-jsonb) |
+| 5 | [최초 발행 시 중복 SELECT 제거](docs/changes/05-publication-insert.md) | [perf/05-publication-insert](https://github.com/arlen02-01/TheNounBlog/tree/perf/05-publication-insert) |
+| 6 | [관리 게시글 목록을 5개 컬럼으로 제한](docs/changes/06-post-list.md) | [perf/06-post-list](https://github.com/arlen02-01/TheNounBlog/tree/perf/06-post-list) |
+| 7 | [공개 게시글 상세의 발행본 조회 통합](docs/changes/07-public-post.md) | [perf/07-public-post](https://github.com/arlen02-01/TheNounBlog/tree/perf/07-public-post) |
+| 8 | [공개 페이지와 모달의 스냅샷 조회 통합](docs/changes/08-public-design.md) | [perf/08-public-design](https://github.com/arlen02-01/TheNounBlog/tree/perf/08-public-design) |
+| 9 | [블로그 추천에 기간별 요약과 복구 적용](docs/changes/09-blog-ranking.md) | [perf/09-blog-ranking](https://github.com/arlen02-01/TheNounBlog/tree/perf/09-blog-ranking) |
+| 10 | [카테고리 삭제 참조 검사를 블로그 범위로 제한](docs/changes/10-category-scope.md) | [perf/10-category-scope](https://github.com/arlen02-01/TheNounBlog/tree/perf/10-category-scope) |
+| 11 | [공개 이미지 URL 발급과 파일 조회 분리](docs/changes/11-signed-media.md) | [feat/11-signed-media](https://github.com/arlen02-01/TheNounBlog/tree/feat/11-signed-media) |
+| 12 | [격리 DB 기반 API 회귀·부하 테스트와 실행계획 수집](docs/changes/12-benchmarks.md) | [test/12-benchmarks](https://github.com/arlen02-01/TheNounBlog/tree/test/12-benchmarks) |
+| 13 | [백엔드 실행 가이드와 최적화 결과 정리](docs/changes/13-backend-guide.md) | [docs/13-backend-guide](https://github.com/arlen02-01/TheNounBlog/tree/docs/13-backend-guide) |
+
+## 남은 검증과 확장
+
+- 동시 사용자 증가에 따른 처리량, p95·p99, DB 커넥션 풀과 CPU·메모리 사용량을 함께 측정해야 합니다. 위 실험만으로 운영 수용량을 판단할 수 없습니다.
+- 다중 서버의 동시 집계와 월간 예약 실행, 블로그 생성 한도 경합은 추가 검증 대상입니다.
+- 현재 파일 저장소와 URL 발급은 로컬 구현입니다. S3 도입 시 `MediaStorage`와 `MediaUrlProvider` 구현을 교체할 수 있습니다.
+
+## 관련 문서
 
 - [MVP 요구사항](SPEC.md)
-- [아키텍처](docs/architecture.md)
-- [데이터베이스](docs/database.md)
-- [API 규칙](docs/api-convention.md)
-- [기동 테스트](docs/testing.md)
-- [추천 API k6 스크립트](load-tests/recommendation.js)
+- [모듈 구조](docs/architecture.md)
+- [도메인 규칙](docs/domain.md)
+- [API 계약](docs/api-convention.md)
+- [보안 정책](docs/security.md)
+- [테스트 절차](docs/testing.md)
+
+설계 검토, 구현, 회귀 테스트와 측정 정리에 OpenAI Codex를 사용했습니다. 작업 기준은 [저장소 작업 규칙](AGENTS.md)에 기록했습니다.

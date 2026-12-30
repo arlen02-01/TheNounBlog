@@ -22,4 +22,3 @@ public class PostViewSummary {
     @Column(name = "views_all", nullable = false)
     private Long viewsAll = 0L;
 }
-
