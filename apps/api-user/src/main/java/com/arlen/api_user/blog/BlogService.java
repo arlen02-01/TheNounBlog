@@ -10,8 +10,6 @@ import com.arlen.persistence.entity.*;
 import com.arlen.persistence.enums.DesignBlockActionType;
 import com.arlen.persistence.enums.DesignDocumentType;
 import com.arlen.persistence.enums.UserStatus;
-import com.arlen.persistence.enums.BlogVisibility;
-import com.arlen.persistence.enums.BlogLifecycleStatus;
 import com.arlen.persistence.repository.*;
 import com.arlen.weberror.ApiException;
 import com.arlen.weberror.design.DesignErrorCode;
@@ -371,41 +369,21 @@ public class BlogService {
         );
     }
 
-    public PublicPageResponse getPublicPage(String subdomain, String slug){
-        Blog blog = blogRepository.findBySubdomainAndDeletedAtIsNull(subdomain)
-                .filter( blogEntity -> blogEntity.getVisibility() == BlogVisibility.PUBLIC)
-                .filter(blogEntity -> blogEntity.getLifecycleStatus() == BlogLifecycleStatus.ACTIVE)
-                .orElseThrow( () -> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
+    public PublicPageResponse getPublicPage(String subdomain, String slug) {
+        return publicDesign(designReleaseDocumentRepository.findPublicPage(subdomain, slug), DesignDocumentType.PAGE);
+    }
 
-        BlogPublication publication = blogPublicationRepository.findById(blog.getBlogId())
-                .orElseThrow(() -> new ApiException(DesignErrorCode.PUBLIC_PAGE_NOT_FOUND));
-
-        DesignRelease release = designReleaseRepository.findById(publication.getCurrentReleaseId())
-                .orElseThrow(() -> new ApiException(DesignErrorCode.PUBLIC_PAGE_NOT_FOUND));
-
-        DesignReleaseDocument snapshot;
-        if(slug.equals("home")){
-            snapshot = designReleaseDocumentRepository
-                    .findByDesignReleaseIdAndDocumentTypeAndIsHomeTrue(
-                            release.getDesignReleaseId(), DesignDocumentType.PAGE)
-                    .orElseThrow( () -> new ApiException(DesignErrorCode.PUBLIC_PAGE_NOT_FOUND));
-        }else{
-            snapshot = designReleaseDocumentRepository
-                    .findByDesignReleaseIdAndDocumentTypeAndIsHomeFalseAndRouteSlug(
-                            release.getDesignReleaseId(), DesignDocumentType.PAGE, slug)
-                    .orElseThrow( () -> new ApiException(DesignErrorCode.PUBLIC_PAGE_NOT_FOUND));
+    private PublicPageResponse publicDesign(Optional<DesignReleaseDocumentRepository.PublicDesign> result,
+                                            DesignDocumentType type) {
+        var design = result.orElseThrow(() -> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
+        if (design.getDocumentId() == null) {
+            throw new ApiException(DesignErrorCode.PUBLIC_PAGE_NOT_FOUND);
         }
-
+        var blocks = design.getBlocks();
         return new PublicPageResponse(
-                blog.getBlogId(),
-                blog.getSubdomain(),
-                release.getReleaseNumber(),
-                snapshot.getDesignDocumentId(),
-                DesignDocumentType.PAGE,
-                blog.getName(),
-                snapshot.getSchemaVersion(),
-                snapshot.getCanvasJson(),
-                snapshot.getBlockJson()
+                design.getBlogId(), design.getSubdomain(), design.getReleaseNumber(),
+                design.getDocumentId(), type, type == DesignDocumentType.PAGE ? design.getBlogName() : null,
+                design.getSchemaVersion(), design.getCanvas(), blocks
         );
     }
 
@@ -559,38 +537,8 @@ public class BlogService {
         );
     }
 
-    public PublicPageResponse getPublicModal(String subdomain, Long documentId){
-        //블로그 조회
-        Blog blog = blogRepository.findBySubdomainAndDeletedAtIsNull(subdomain)
-                .filter( blogEntity -> blogEntity.getVisibility() == BlogVisibility.PUBLIC)
-                .filter(blogEntity -> blogEntity.getLifecycleStatus() == BlogLifecycleStatus.ACTIVE)
-                .orElseThrow( () -> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
-        //블로그 공개 확인
-        BlogPublication publication = blogPublicationRepository.findById(blog.getBlogId())
-                .orElseThrow(() -> new ApiException(DesignErrorCode.PUBLIC_PAGE_NOT_FOUND));
-
-        DesignRelease release = designReleaseRepository.findById(publication.getCurrentReleaseId())
-                .orElseThrow(() -> new ApiException(DesignErrorCode.PUBLIC_PAGE_NOT_FOUND));
-
-        DesignReleaseDocument snapshot = designReleaseDocumentRepository
-                .findByDesignReleaseIdAndDesignDocumentIdAndDocumentType(
-                        release.getDesignReleaseId(),
-                        documentId,
-                        DesignDocumentType.MODAL
-                )
-                .orElseThrow(() -> new ApiException(DesignErrorCode.PUBLIC_PAGE_NOT_FOUND));
-
-        return new PublicPageResponse(
-                blog.getBlogId(),
-                blog.getSubdomain(),
-                release.getReleaseNumber(),
-                snapshot.getDesignDocumentId(),
-                DesignDocumentType.MODAL,
-                null,
-                snapshot.getSchemaVersion(),
-                snapshot.getCanvasJson(),
-                snapshot.getBlockJson()
-        );
+    public PublicPageResponse getPublicModal(String subdomain, Long documentId) {
+        return publicDesign(designReleaseDocumentRepository.findPublicModal(subdomain, documentId), DesignDocumentType.MODAL);
     }
 
     @Transactional
