@@ -207,35 +207,18 @@ public class PostService {
     }
 
     public PublicPostResponse getPublishedPost(String subdomain, String slug) {
+        var detail = postRepository.findPublishedPostDetail(subdomain, slug)
+                .orElseThrow(() -> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
 
-        //블로그 활성 및 공개 상태 검증
-        Blog blog = blogRepository.findBySubdomainAndDeletedAtIsNull(subdomain)
-                .filter( blogEntity -> blogEntity.getVisibility() == BlogVisibility.PUBLIC)
-                .filter(blogEntity -> blogEntity.getLifecycleStatus() == BlogLifecycleStatus.ACTIVE)
-                .orElseThrow( () -> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
+        Long postId = detail.getPostId();
+        if (postId == null) {
+            throw new ApiException(PostErrorCode.POST_NOT_FOUND);
+        }
 
-        Post post = postRepository.findByBlogIdAndSlugAndDeletedAtIsNull(blog.getBlogId(), slug)
-                .filter(p->p.getPostStatus() == PostStatus.PUBLISHED)
-                .filter(p->p.getPublishedAt()!=null)
-                .filter(p->p.getVisibility() == com.arlen.persistence.enums.PostVisibility.PUBLIC)
-                .orElseThrow( () -> new ApiException(PostErrorCode.POST_NOT_FOUND));
-
-        PostPublication postPublication = postPublicationRepository.findByPostId(post.getPostId())
-                .orElseThrow( () -> new ApiException(PostErrorCode.POST_NOT_FOUND));
-
-        PostRevision postRevision = postRevisionRepository.findById(postPublication.getCurrentRevisionId())
-                .orElseThrow( () -> new ApiException(PostErrorCode.POST_NOT_FOUND));
-
-        Long postView = postDailyStatRepository.sumPageViewsByPostId(post.getPostId());
-
+        long views = postDailyStatRepository.sumPageViewsByPostId(postId);
         return new PublicPostResponse(
-                blog.getBlogId(),
-                postRevision.getPostId(),
-                postRevision.getTitleSnapshot(),
-                slug,
-                postRevision.getBodyJson(),
-                post.getPublishedAt(),
-                postView+1
+                detail.getBlogId(), postId, detail.getTitle(), slug,
+                detail.getBody(), detail.getPublishedAt(), views + 1
         );
     }
 

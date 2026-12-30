@@ -20,6 +20,33 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     Boolean existsBySlugAndBlogId(String slug,Long blogId);
     Optional<Post> findByBlogIdAndPostIdAndDeletedAtIsNull(Long blogId, Long postId);
     Optional<Post> findByBlogIdAndSlugAndDeletedAtIsNull(Long blogId, String slug);
+    // Keep the blog row to distinguish BLOG_NOT_FOUND from POST_NOT_FOUND.
+    @Query("""
+        select b.blogId as blogId, r.postId as postId, r.titleSnapshot as title,
+               r.bodyJson as body, p.publishedAt as publishedAt
+          from Blog b
+          left join Post p on p.blogId = b.blogId and p.slug = :slug
+                          and p.deletedAt is null and p.publishedAt is not null
+                          and p.visibility = com.arlen.persistence.enums.PostVisibility.PUBLIC
+                          and p.postStatus = com.arlen.persistence.enums.PostStatus.PUBLISHED
+          left join PostPublication pub on pub.postId = p.postId
+          left join PostRevision r on r.postRevisionId = pub.currentRevisionId
+                                  and r.postId = p.postId
+         where b.subdomain = :subdomain and b.deletedAt is null
+           and b.visibility = com.arlen.persistence.enums.BlogVisibility.PUBLIC
+           and b.lifecycleStatus = com.arlen.persistence.enums.BlogLifecycleStatus.ACTIVE
+        """)
+    Optional<PublishedPostDetail> findPublishedPostDetail(
+            @Param("subdomain") String subdomain, @Param("slug") String slug);
+
+    interface PublishedPostDetail {
+        Long getBlogId();
+        Long getPostId();
+        String getTitle();
+        Map<String, Object> getBody();
+        Instant getPublishedAt();
+    }
+
     List<Post> findAllByBlogIdAndDeletedAtIsNull(Long blogId);
 
     @Query(
