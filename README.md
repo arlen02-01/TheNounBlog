@@ -243,6 +243,14 @@ $env:SUITE_USE_V8 = '1'
 
 ## 이슈 기록
 
+처음 읽는다면 아래 세 가지 질문에서 시작할 수 있습니다. 각 사례에서 기존 처리 흐름과 변경된 코드를 비교하고, 다른 방법을 택했을 때의 비용을 설명합니다.
+
+| 설계 질문 | 관련 사례 |
+| --- | --- |
+| 사용자가 만든 페이지를 어디까지 DB에서 관리해야 할까? | [블록별 저장에서 문서 저장으로](docs/changes/04-design-jsonb.md) → [발행본 조회](docs/changes/08-public-design.md) → [이미지 접근 권한](docs/changes/11-signed-media.md) |
+| 같은 조회수 데이터인데 왜 집계 방식이 다를까? | [게시글 추천의 시행착오](docs/changes/02-post-ranking.md) → [블로그 추천에 적용한 조건](docs/changes/09-blog-ranking.md) → [임의 기간 통계에서 보류한 이유](docs/changes/12-benchmarks.md) |
+| 느린 API에서 무엇을 먼저 줄여야 할까? | [불필요한 집계](docs/changes/03-search-window.md) · [중복 SELECT](docs/changes/05-publication-insert.md) · [본문 전송량](docs/changes/06-post-list.md) · [조회 범위](docs/changes/10-category-scope.md) |
+
 [12개 이슈 목록](docs/changes/README.md)에서 **문제 인식 → 가설 제시 → 시도 → 결과 → 검증** 순서로 설계 결정을 추적할 수 있습니다. 새 실험에는 [성능 이슈 양식](.github/ISSUE_TEMPLATE/performance.md)을 사용합니다.
 
 <details>
