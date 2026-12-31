@@ -30,6 +30,9 @@ public class PostRevision {
     @Column(name = "revision_number", nullable = false)
     private Integer revisionNumber;
 
+    @Column(name = "draft_version")
+    private Long draftVersion;
+
     @Column(name = "created_by_user_id", nullable = false)
     private Long createdByUserId;
 

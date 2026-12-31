@@ -173,30 +173,15 @@ public class PostService {
         Post post = postRepository.findForPublish(blogId, postId)
                 .orElseThrow(()->new ApiException(PostErrorCode.POST_NOT_FOUND));
 
-        // 게시글 잠금을 획득한 뒤 마지막 발행 버전을 확인한다.
-        PostPublication postPublication = postPublicationRepository.findByPostId(postId)
+        Long revisionId = postRevisionRepository.findRevisionId(postId, post.getDraftVersion())
+                .orElseGet(() -> createRevision(post, userId));
+        PostPublication publication = postPublicationRepository.findByPostId(postId)
                 .orElseGet(PostPublication::new);
-        if (post.getDraftVersion().equals(postPublication.getPublishedDraftVersion())) {
-            return new PostPublishResponse(postId, post.getPostStatus(), post.getPublishedAt());
+        if (!revisionId.equals(publication.getCurrentRevisionId())) {
+            publication.setPostId(postId);
+            publication.setCurrentRevisionId(revisionId);
+            postPublicationRepository.save(publication);
         }
-
-        int nextRevisionNumber = postRevisionRepository.findMaxRevisionNumber(postId)
-                .orElse(0)+1;
-
-        PostRevision postRevision = new PostRevision();
-        postRevision.setPostId(postId);
-        postRevision.setRevisionNumber(nextRevisionNumber);
-        postRevision.setCreatedByUserId(userId);
-        postRevision.setTitleSnapshot(post.getTitle());
-        postRevision.setSummarySnapshot(post.getSummary());
-        postRevision.setBodyJson(post.getDraftBodyJson());
-
-        postRevisionRepository.save(postRevision);
-
-        postPublication.setPostId(postId);
-        postPublication.setPublishedDraftVersion(post.getDraftVersion());
-        postPublication.setCurrentRevisionId(postRevision.getPostRevisionId());
-        postPublicationRepository.save(postPublication);
 
         //공개발행 성공 후 post 발행 상태 시각 갱신
         post.setPostStatus(PostStatus.PUBLISHED);
@@ -209,6 +194,22 @@ public class PostService {
                 post.getPostStatus(),
                 post.getPublishedAt()
         );
+    }
+
+    private Long createRevision(Post post, Long userId) {
+        int nextRevisionNumber = postRevisionRepository.findMaxRevisionNumber(post.getPostId())
+                .orElse(0)+1;
+
+        PostRevision postRevision = new PostRevision();
+        postRevision.setPostId(post.getPostId());
+        postRevision.setDraftVersion(post.getDraftVersion());
+        postRevision.setRevisionNumber(nextRevisionNumber);
+        postRevision.setCreatedByUserId(userId);
+        postRevision.setTitleSnapshot(post.getTitle());
+        postRevision.setSummarySnapshot(post.getSummary());
+        postRevision.setBodyJson(post.getDraftBodyJson());
+
+        return postRevisionRepository.save(postRevision).getPostRevisionId();
     }
 
     public PublicPostResponse getPublishedPost(String subdomain, String slug) {

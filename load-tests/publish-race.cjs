@@ -15,7 +15,7 @@ module.exports = async function publishRace({call,tag,password,cycles,sql}) {
   const url = posts+'/'+postId
   const publish = () => call(27,'POST',url+'/publish')
   const read = () => call(31,'GET','/public/blogs/'+subdomain+'/posts/example')
-  const state = () => sql(`SELECT pub.published_draft_version,r.revision_number,
+  const state = () => sql(`SELECT r.draft_version,r.revision_number,
     (SELECT count(*) FROM post_revisions WHERE post_id=${postId}),pub.current_revision_id,pub.updated_at
     FROM post_publications pub JOIN post_revisions r ON pub.current_revision_id=r.post_revision_id
     WHERE pub.post_id=${postId} AND r.post_id=pub.post_id`)
@@ -37,5 +37,24 @@ module.exports = async function publishRace({call,tag,password,cycles,sql}) {
     assert.equal(state(),before)
     assert.equal((await read()).title,i ? title : draft.title)
   }
-  console.log('PublishRace passed:',cycles,'versions,',cycles*4,'requests')
+  if(cycles>1){
+    const latest = state().split('|').slice(0,4)
+    // Simulate pointing at an earlier release without modifying the draft.
+    sql(`UPDATE post_publications SET current_revision_id=(
+      SELECT post_revision_id FROM post_revisions WHERE post_id=${postId} AND revision_number=1
+    ) WHERE post_id=${postId}`)
+    assert.equal((await read()).title,draft.title)
+    for(const reply of await Promise.all([publish(),publish(),publish()]))assert.deepEqual(reply,initial)
+    assert.deepEqual(state().split('|').slice(0,4),latest)
+    assert.equal((await read()).title,'Version '+cycles)
+    sql(`DO $$
+    BEGIN
+      UPDATE post_revisions SET draft_version=${draftVersion}
+      WHERE post_id=${postId} AND revision_number=2;
+      RAISE EXCEPTION 'Duplicate draft version accepted';
+    EXCEPTION WHEN unique_violation THEN
+      IF position('uq_post_revisions_post_draft' in SQLERRM)=0 THEN RAISE; END IF;
+    END $$;`)
+  }
+  console.log('PublishRace passed:',cycles,'versions,',cycles*4+(cycles>1?3:0),'requests')
 }

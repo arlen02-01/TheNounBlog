@@ -15,4 +15,10 @@ public interface PostRevisionRepository extends JpaRepository<PostRevision, Long
       where r.postId = :postId 
       """)
     Optional<Integer> findMaxRevisionNumber(@Param("postId") Long postId);
+
+    @Query("""
+        select r.postRevisionId from PostRevision r
+        where r.postId = :postId and r.draftVersion = :draftVersion
+        """)
+    Optional<Long> findRevisionId(@Param("postId") Long postId, @Param("draftVersion") Long draftVersion);
 }
