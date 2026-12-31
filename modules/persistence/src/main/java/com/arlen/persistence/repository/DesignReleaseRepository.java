@@ -8,6 +8,8 @@ import org.springframework.data.repository.query.Param;
 import java.util.Optional;
 
 public interface DesignReleaseRepository extends JpaRepository<DesignRelease,Long> {
+    Optional<DesignRelease> findByBlogIdAndDesignVersion(Long blogId, Long designVersion);
+
     @Query("""
     select max(r.releaseNumber)
     from DesignRelease r

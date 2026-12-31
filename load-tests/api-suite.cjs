@@ -34,7 +34,7 @@ async function launch(){
   if(mode==='PostDetailAB')require('./post-detail-ab.cjs').compile(work,java,javaArgs)
   if(mode==='PostListAB')require('./post-list-ab.cjs').compile(work,java,javaArgs)
   if(mode==='SearchAB')require('./search-ab.cjs').compile(work,java,javaArgs)
-  if(mode==='PrepareV8'||mode==='CategoryRace'||mode==='PublishRace'){
+  if(mode==='PrepareV8'||mode==='CategoryRace'||mode==='PublishRace'||mode==='DesignRace'){
     sql('CREATE DATABASE '+db+' TEMPLATE template0;', 'postgres')
     owned=true
     return startServer('0')
@@ -281,6 +281,9 @@ async function run(){
   fs.mkdirSync(report,{recursive:true})
   try {
     const sourceVersion=await launch()
+    if(mode==='DesignRace'){
+      return await require('./design-race.cjs')({call:session(),tag,password,cycles:+cycles,sql,block})
+    }
     if(mode==='PublishRace'){
       return await require('./publish-race.cjs')({call:session(),tag,password,cycles:+cycles,sql})
     }

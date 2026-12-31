@@ -31,6 +31,14 @@ foreach ($period in @('TODAY', 'LAST_7_DAYS', 'LAST_30_DAYS', 'ALL_TIME')) {
 
 짧은 동작 확인에는 PowerShell의 `$env:DURATION = '2s'`를 사용하고 완료 후 `Remove-Item Env:DURATION`으로 해제한다. 성능 비교는 동일한 부하 조건으로 다시 측정한다. 서울 자정을 넘긴 실행은 날짜가 달라질 수 있으므로 재실행한다.
 
+## 디자인 중복 발행
+
+```powershell
+.\load-tests\run-suite.ps1 -Mode DesignRace -Cycles 12
+```
+
+빈 임시 DB에서 홈, 페이지, 모달을 편집하며 디자인 버전별로 발행 3건을 동시에 보내고 메모를 바꿔 재시도한다. 편집용 제목 변경과 오래된 초안 저장 실패는 버전을 증가시키지 않아야 한다. 페이지 경로 변경과 모달 삭제는 새 발행본에 반영돼야 한다. 마지막으로 공개 포인터를 최초 릴리스로 돌리고 재발행해 최신 릴리스 ID가 유지되는지 확인한다. 12회 저장 기준 발행 요청 72건에 릴리스 17개를 기대한다.
+
 ## 게시글 중복 발행
 
 ```powershell

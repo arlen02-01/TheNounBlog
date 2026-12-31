@@ -177,7 +177,7 @@ Invoke-RestMethod "$base/auth/me" -WebSession $session
 
 1. `GET /blogs`에서 소유한 블로그를 확인합니다. 처음이라면 `POST /blogs/create` 응답에서 블로그 ID와 `homeDocumentId`를 받습니다.
 2. 홈 문서 초안을 조회하고 `draftVersion`을 저장 요청의 `baseVersion`으로 보냅니다. 다른 탭이 먼저 저장해 `409 DRAFT_VERSION_CONFLICT`가 발생하면 최신 초안을 다시 읽고 변경 내용을 비교합니다.
-3. 검토가 끝나면 `POST /blogs/{id}/design/publish`로 발행합니다. 응답의 `releaseNumber`와 `publicUrl`로 발행 버전과 공개 위치를 확인합니다.
+3. 검토가 끝나면 `POST /blogs/{id}/design/publish`로 발행합니다. 응답의 `releaseNumber`와 `publicUrl`로 발행 버전과 블로그 서브도메인을 확인합니다.
 
 ## 데이터베이스 이관
 
@@ -193,6 +193,7 @@ Invoke-RestMethod "$base/auth/me" -WebSession $session
 | V9 | 블로그 조회수 요약·반영 이력과 인덱스 |
 | V10 | 게시글 발행 포인터에 마지막 발행 초안 버전 기록 |
 | V11 | 발행 버전을 리비전으로 이동하고 게시글·초안 버전 조합에 유일성 제약 적용 |
+| V12 | 블로그별 디자인 변경 버전과 발행 릴리스의 유일성 제약 적용 |
 
 **V8은 이전 테이블을 삭제합니다.** 기존 환경에서는 이전 버전의 쓰기를 중지하고 DB와 미디어를 백업한 뒤, 복원본에서 먼저 이관하세요. 블록 개수뿐 아니라 부모 키, 속성, 미디어 참조, 발행 스냅샷과 조회수 합계를 대조합니다. 기존 실행 파일만 되돌려서는 삭제된 테이블이 복구되지 않습니다. [DB 설계](docs/database.md) · [복원본 검증](docs/testing.md)
 

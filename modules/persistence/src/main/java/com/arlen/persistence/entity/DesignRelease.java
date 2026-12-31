@@ -9,7 +9,6 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 import lombok.Getter;
 import lombok.Setter;
-import org.hibernate.annotations.CreationTimestamp;
 
 @Getter
 @Setter
@@ -27,7 +26,9 @@ public class DesignRelease {
     @Column(name = "release_number", nullable = false)
     private Integer releaseNumber;
 
-    @CreationTimestamp
+    @Column(name = "design_version")
+    private Long designVersion;
+
     @Column(name = "published_at", nullable = false, columnDefinition = "timestamp(3) with time zone")
     private Instant publishedAt;
 

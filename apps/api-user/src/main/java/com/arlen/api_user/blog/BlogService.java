@@ -20,7 +20,6 @@ import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.hibernate.exception.ConstraintViolationException;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -56,9 +55,6 @@ public class BlogService {
     private final BlockDefinitionValidator blockDefinitionValidator;
 
     private final BlogOwnershipValidator blogOwnershipValidator;
-
-    @Value("${app.blog.public-domain}")
-    private String publicDomain;
 
     @Transactional
     public BlogCreateResponse createBlog(BlogCreateRequest req, Long userId) {
@@ -192,7 +188,7 @@ public class BlogService {
             DesignDraftSaveRequest req
     ) {
 
-        blogOwnershipValidator.requireOwnedBlogForUpdate(userId, blogId);
+        Blog blog = blogOwnershipValidator.requireOwnedBlogForUpdate(userId, blogId);
 
         DesignDocument designDocument =
                 designDocumentRepository.findByDesignDocumentIdAndBlogIdAndDeletedAtIsNull(designDocumentId, blogId)
@@ -240,6 +236,7 @@ public class BlogService {
                 req.blocks().stream().map(this::withLayoutDefaults).toList(), new TypeReference<List<Map<String, Object>>>() {});
         Instant updatedAt = Instant.now().truncatedTo(ChronoUnit.MILLIS);
 
+        blog.advanceDesignVersion();
         int updatedRows = designDraftRepository
                 .updateDraftIfVersionMatches(
                         draftId,
@@ -261,18 +258,7 @@ public class BlogService {
 
     @Transactional
     public DesignPublishResponse publishDesign(Long blogId, Long userId, DesignPublishedRequest req){
-        //--사용자 검증--
-        userRepository.findByIdForUpdate(userId)
-                .filter(account -> UserStatus.ACTIVE.equals(account.getStatus()))
-                .orElseThrow(()-> new ApiException(AuthErrorCode.AUTHENTICATION_REQUIRED));
-        //--블로그 검증--
-        Blog blog = blogRepository.findByBlogIdAndDeletedAtIsNull(blogId)
-                .orElseThrow(()-> new ApiException(BlogErrorCode.BLOG_NOT_FOUND));
-        //사용자와 블로그 개설자 일치 확인
-        if(!Objects.equals(blog.getOwnerUserId(), userId)){
-            throw new ApiException(BlogErrorCode.BLOG_ACCESS_DENIED);
-        }
-
+        Blog blog = blogOwnershipValidator.requireOwnedBlogForUpdate(userId, blogId);
         //--홈이 1개인지 검증--
         List<DesignDocument> designDocumentList = designDocumentRepository.findAllByBlogIdAndDeletedAtIsNull(blogId);
 
@@ -334,12 +320,20 @@ public class BlogService {
         validateMediaReferences(blogId, allBlockDtos);
         validateActionDocumentReferences(blogId, allBlockDtos);
 
+        DesignRelease existing = designReleaseRepository
+                .findByBlogIdAndDesignVersion(blogId, blog.getDesignVersion()).orElse(null);
+        if (existing != null) {
+            return publishRelease(blog, existing);
+        }
+
         Integer nextReleaseNumber = designReleaseRepository
                 .findMaxReleaseNumberByBlogId(blogId)
                 .orElse(0)+1;
         DesignRelease designRelease = new DesignRelease();
         designRelease.setBlogId(blogId);
         designRelease.setReleaseNumber(nextReleaseNumber);
+        designRelease.setDesignVersion(blog.getDesignVersion());
+        designRelease.setPublishedAt(Instant.now().truncatedTo(ChronoUnit.MILLIS));
         designRelease.setReleaseNote(req.releaseNote());
 
         DesignRelease savedRelease = designReleaseRepository.save(designRelease);
@@ -350,25 +344,21 @@ public class BlogService {
         }
         designReleaseDocumentRepository.saveAll(snapshots);
 
-        //publication 발행
-        BlogPublication blogPublication = blogPublicationRepository.findById(blogId)
-                .orElseGet(() -> {
-                    BlogPublication newBlogPublication = new BlogPublication();
-                    newBlogPublication.setBlogId(blogId);
-                    return newBlogPublication;
-                });
+        return publishRelease(blog, savedRelease);
+    }
 
-        blogPublication.setCurrentReleaseId(savedReleaseId);
-        blogPublicationRepository.save(blogPublication);
-
-        String publicUrl = "https://" + blog.getSubdomain()+"."+ publicDomain;
-        return new DesignPublishResponse(
-                savedReleaseId,
-                savedRelease.getReleaseNumber(),
-                savedRelease.getPublishedAt(),
-                blog.getSubdomain()
-
-        );
+    private DesignPublishResponse publishRelease(Blog blog, DesignRelease release) {
+        Long blogId = blog.getBlogId();
+        Long releaseId = release.getDesignReleaseId();
+        BlogPublication publication = blogPublicationRepository.findById(blogId)
+                .orElseGet(BlogPublication::new);
+        if (!releaseId.equals(publication.getCurrentReleaseId())) {
+            publication.setBlogId(blogId);
+            publication.setCurrentReleaseId(releaseId);
+            blogPublicationRepository.save(publication);
+        }
+        return new DesignPublishResponse(releaseId, release.getReleaseNumber(),
+                release.getPublishedAt(), blog.getSubdomain());
     }
 
     public PublicPageResponse getPublicPage(String subdomain, String slug) {
@@ -492,7 +482,7 @@ public class BlogService {
     @Transactional
     public DesignDocumentResponse createDesignDocument(Long userId, Long blogId, DesignDocumentCreateRequest req){
 
-        blogOwnershipValidator.requireOwnedBlogForUpdate(userId, blogId);
+        Blog blog = blogOwnershipValidator.requireOwnedBlogForUpdate(userId, blogId);
 
         //req.slug 검증
         if(req.type() == DesignDocumentType.PAGE){
@@ -528,6 +518,7 @@ public class BlogService {
         designDraft.setDesignDocumentId(designDocumentId);
 
         designDraftRepository.save(designDraft);
+        blog.advanceDesignVersion();
 
         return new DesignDocumentResponse(
                 designDocumentId,
@@ -552,7 +543,7 @@ public class BlogService {
             DesignDocumentUpdateRequest req
     ){
 
-        blogOwnershipValidator.requireOwnedBlogForUpdate(userId, blogId);
+        Blog blog = blogOwnershipValidator.requireOwnedBlogForUpdate(userId, blogId);
 
         DesignDocument document = designDocumentRepository
                 .findByDesignDocumentIdAndBlogIdAndDeletedAtIsNull(documentId, blogId)
@@ -576,7 +567,10 @@ public class BlogService {
             ){
                 throw new ApiException(DesignErrorCode.DUPLICATE_PAGE_SLUG);
             }
-            document.setSlug(req.slug());
+            if (!Objects.equals(document.getSlug(), req.slug())) {
+                blog.advanceDesignVersion();
+                document.setSlug(req.slug());
+            }
         }else if(!Objects.equals(document.getSlug(),req.slug())){
             throw new ApiException(DesignErrorCode.DOCUMENT_SLUG_CHANGE_NOT_ALLOWED);
         }
@@ -598,7 +592,7 @@ public class BlogService {
     @Transactional
     public void deleteDesignDocument(Long userId, Long blogId, Long documentId){
 
-        blogOwnershipValidator.requireOwnedBlogForUpdate(userId, blogId);
+        Blog blog = blogOwnershipValidator.requireOwnedBlogForUpdate(userId, blogId);
 
         //document 조회
         DesignDocument document = designDocumentRepository
@@ -612,6 +606,7 @@ public class BlogService {
             throw new ApiException(DesignErrorCode.DESIGN_DOCUMENT_IN_USE);
         }
         document.setDeletedAt(Instant.now());
+        blog.advanceDesignVersion();
     }
 
     private DesignBlockDto withLayoutDefaults(DesignBlockDto block) {

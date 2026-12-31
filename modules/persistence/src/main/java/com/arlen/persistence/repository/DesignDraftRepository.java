@@ -17,7 +17,7 @@ public interface DesignDraftRepository extends JpaRepository<DesignDraft, Long>{
     @Query("select d.designDraftId from DesignDraft d where d.designDocumentId = :documentId")
     Optional<Long> findDraftId(@Param("documentId") Long documentId);
 
-    @Modifying(clearAutomatically = true)
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
           update DesignDraft d
              set d.draftVersion = d.draftVersion + 1,

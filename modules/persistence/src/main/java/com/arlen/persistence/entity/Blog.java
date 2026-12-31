@@ -23,6 +23,13 @@ public class Blog {
     @Column(name = "owner_user_id", nullable = false)
     private Long ownerUserId;
 
+    @Column(name = "design_version", nullable = false)
+    private Long designVersion = 1L;
+
+    public void advanceDesignVersion() {
+        designVersion++;
+    }
+
     @Column(name = "subdomain", nullable = false, length = 30)
     private String subdomain;
 

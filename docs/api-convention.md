@@ -45,6 +45,12 @@
 `allowSearchIndexing`과 `timezone`은 필수다. SEO 제목과 설명은 각각 최대 180자와 300자이며 null이면 비운다. 시간대는 최대 40자이고 Java 시간대 ID로 해석 가능해야 한다. 해석할 수 없는 시간대는 `400 INVALID_TIMEZONE`, 설정 행이 없으면 `404 BLOG_SETTINGS_NOT_FOUND`를 반환한다.
 
 
+## 디자인 발행
+
+`POST /blogs/{blogId}/design/publish`는 블로그 소유자의 로그인 세션과 CSRF 헤더가 필요하다. 요청의 `releaseNote`는 새 릴리스에만 기록한다. 성공 시 201과 `releaseId`, `releaseNumber`, `publishedAt`, `publicUrl`을 반환한다. 기존 응답에서 `publicUrl` 값은 블로그의 서브도메인이다.
+
+같은 디자인 버전으로 다시 요청하면 기존 릴리스와 최초 발행 시각을 반환한다. 메모만 바꿔도 기존 메모를 덮어쓰지 않는다. 다른 릴리스가 공개 중이면 해당 디자인 버전의 릴리스를 다시 연결한다. 요청 사이에 작업본 저장이 성공하면 최신 버전으로 발행한다.
+
 ## 디자인 문서 목록
 
 `GET /blogs/{blogId}/documents`는 로그인한 블로그 소유자에게 미삭제 페이지와 모달을 반환한다. 선택 쿼리 `type`은 `PAGE` 또는 `MODAL`이다. 생략하면 전체를 조회한다. 200 응답은 `documentId`, `blogId`, `type`, `title`, `slug`, `isHome`, `draftVersion`이 포함된 배열이다. 홈을 먼저, 나머지를 문서 ID 오름차순으로 정렬한다. 작업본이 없는 문서의 `draftVersion`은 null이다.
