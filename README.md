@@ -1,58 +1,36 @@
 # The Noun Blog · Backend
 
-사용자가 페이지와 모달을 블록으로 편집하고 게시글을 발행하는 개인 블로그 서비스입니다. 편집자가 초안을 바꾸는 동안에도 방문자는 마지막 발행본을 봅니다. 이 저장소에는 **백엔드 API, PostgreSQL 마이그레이션, 성능 비교 도구**가 있습니다. 편집기와 방문자 화면은 별도 프로젝트입니다.
+티스토리 같은 개인 블로그에서 글 목록의 위치를 옮기거나 이미지와 버튼을 원하는 자리에 배치할 때, 스킨 코드를 직접 다뤄야 하는 불편함에서 출발했습니다. **글을 쓰는 사람이 블록을 조합해 페이지와 모달을 직접 디자인하고, 원하는 시점에 공개할 수 있도록** 만들었습니다.
 
-개인 프로젝트 · 2026년 11월 23일 시작 · 2026년 12월 30일 기준
+편집자가 홈 화면을 여러 번 저장해도 방문자는 마지막 발행본을 봅니다. 이 저장소에는 편집과 발행을 처리하는 API, DB 마이그레이션, 성능 측정 도구가 있습니다. 화면 편집기는 별도 프로젝트입니다.
 
-[로컬 실행](#로컬-실행) · [설계](#설계) · [API](#api) · [측정 결과](#측정-결과) · [테스트](#테스트) · [작업별 기록](#작업별-기록)
+Java 17 · Spring Boot 4.1 · PostgreSQL 17 · Flyway · Docker Compose
 
-## 로컬 실행
+개인 프로젝트 · 2026.11.23 시작 · 이 저장소는 백엔드 전용입니다.
 
-Git과 Docker Compose가 필요합니다. 새 환경에서는 저장소 루트에서 다음 명령을 실행하세요. 예시는 Windows PowerShell 기준입니다.
+[성능 비교](#성능-비교) · [설계](#설계) · [실행](#실행) · [API](#api) · [검증](#검증) · [이슈 기록](#이슈-기록)
 
-```powershell
-git clone https://github.com/arlen02-01/TheNounBlog.git
-Set-Location TheNounBlog
-docker compose up --build -d
-docker compose ps
-docker compose logs --tail 80 api-user
-```
+## 성능 비교
 
-기존 DB 볼륨이 있다면 기동 전에 [이관 주의사항](#데이터베이스-이관)을 확인하세요. API 기동 로그를 확인한 뒤 다음 요청으로 연결을 점검합니다.
+기능별로 변경 전후를 비교한 **로컬 실측 평균**입니다. 각 항목에서 문제를 발견한 과정, 가설, 시도와 검증 근거를 확인할 수 있습니다.
 
-```powershell
-$base = 'http://127.0.0.1:8080'
-Invoke-RestMethod "$base/public/posts/popular?period=ALL_TIME"
-Invoke-RestMethod "$base/public/blogs/popular?period=LAST_7_DAYS"
-Invoke-RestMethod "$base/search?q=Spring&type=ALL&page=0&size=20"
-```
+| HTTP 요청 | 실험 조건 | 기존 | 개선 | 시간 감소 |
+| --- | --- | ---: | ---: | ---: |
+| [디자인 초안 저장](docs/changes/04-design-jsonb.md) | 300블록 신규 저장, V5 → V6 | 395.16 ms | 24.33 ms | **93.8%** |
+| [관리 게시글 목록](docs/changes/06-post-list.md) | 글당 초안 100 KiB, 20건 | 72.41 ms | 11.56 ms | **84.0%** |
+| [공개 게시글 상세](docs/changes/07-public-post.md) | 초안 100 KiB, 발행 본문 약 1 KiB | 27.44 ms | 15.36 ms | **44.0%** |
+| [통합 검색](docs/changes/03-search-window.md) | 전체 범위, 첫 페이지 20건 | 94.34 ms | 53.55 ms | **43.2%** |
+| [공개 디자인](docs/changes/08-public-design.md) | 300블록 페이지, 서명 도입 전 | 12.55 ms | 8.07 ms | **35.7%** |
 
-새 DB에는 발행된 글이 없어 추천 목록이 비어 있을 수 있습니다. 브라우저에서 루트 주소로 접속해도 편집기 화면이 나오지 않습니다. 종료할 때 `docker compose down`을 사용하면 PostgreSQL과 이미지 볼륨은 유지됩니다.
+| 측정 구간 | 실험 조건 | 기존 | 개선 | 시간 감소 |
+| --- | --- | ---: | ---: | ---: |
+| [브라우저에서 이미지 전체 표시](docs/changes/11-signed-media.md) | 94 KiB PNG 20개, 캐시 끔 | 115.79 ms | 94.57 ms | **18.3%** |
+| [블로그 추천 SQL](docs/changes/09-blog-ranking.md) | 전체 기간, 일별 480,429행 | 168.69 ms | 19.97 ms | **88.2%** |
+| [카테고리 참조 검사 SQL](docs/changes/10-category-scope.md) | 게시글 32,850개, 참조 없음 | 2.212 ms | 0.063 ms | **97.2%** |
 
-### 설정
+SQL 시간은 해당 쿼리만, HTTP 시간은 요청과 응답을, 브라우저 시간은 화면 표시까지 포함합니다. 각 행은 기능을 변경한 시점의 실험입니다. 초안 저장 수치는 V6 도입 효과이며 V9에서 다시 측정한 값은 아닙니다.
 
-기본 포트는 API 8080, PostgreSQL 5432입니다. 설정을 변경하려면 저장소 루트의 로컬 `.env`에 필요한 항목만 작성하세요. 기존 파일은 덮어쓰지 마세요.
-
-| 변수 | 용도 |
-| --- | --- |
-| `APP_PORT`, `POSTGRES_PORT` | 로컬에서 접근할 포트 |
-| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Compose DB 초기화 및 API 연결 |
-| `BLOG_PUBLIC_DOMAIN` | 공개 검색 결과의 블로그 주소에 사용할 도메인 |
-| `MEDIA_SIGNING_KEY` | 최소 32바이트 무작위 키를 표준 Base64로 인코딩한 값. 여러 인스턴스가 같은 키를 사용해야 함 |
-| `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | JVM을 직접 실행할 때의 DB 연결 설정. [application.yml](apps/api-user/src/main/resources/application.yml) 참고 |
-
-로컬에서 서명 키를 생략하면 서버 시작 시 임시 키를 생성합니다. 재시작하면 기존 서명이 무효화됩니다. 개발용 DB 기본값은 배포 환경에 사용하지 마세요. 키와 세션 쿠키, 서명 URL은 로그나 Git에 남기지 않습니다.
-
-### JVM에서 직접 실행
-
-JDK 17과 저장소의 Gradle Wrapper를 사용합니다. 아직 Compose로 API를 실행 중이면 먼저 해당 서비스를 중지해 포트 충돌을 피하세요. DB 접속 설정을 바꿨다면 JVM 환경 변수도 맞춰야 합니다.
-
-```powershell
-docker compose up -d --wait postgres
-.\gradlew.bat :apps:api-user:bootRun
-```
-
-macOS·Linux에서는 `./gradlew :apps:api-user:bootRun`을 사용합니다. 실행 가능한 JAR은 `:apps:api-user:bootJar`로 빌드합니다.
+**개별 API가 느려져도 페이지는 빨라질 수 있습니다.** 이미지 20개의 URL을 한 번에 발급하면서 페이지 API 평균은 9.77 ms에서 12.11 ms로 늘었습니다. 대신 이미지마다 반복하던 SQL 4건이 사라져 페이지 전체에서 이미지 요청이 실행한 SQL은 80건에서 0건으로 줄었습니다. 브라우저 전체 표시 시간의 p95도 127.70 ms에서 99.80 ms로 줄었습니다.
 
 ## 설계
 
@@ -100,6 +78,56 @@ flowchart LR
 
 소유자 통계는 사용자가 시작일과 종료일을 임의로 지정할 수 있습니다. 기간이 고정된 추천 요약을 강제로 적용하지 않고 블로그와 날짜 범위로 원본을 조회합니다. 게시글이 많고 기간이 길면 이 경로도 느려질 수 있습니다.
 
+## 실행
+
+> 기존 DB를 연결하면 시작 시 Flyway가 실행됩니다. V8에서 기존 블록 테이블을 삭제하므로 [이관 주의사항](#데이터베이스-이관)을 먼저 확인하세요.
+
+Git과 Docker Compose가 필요합니다. 새 환경에서는 저장소 루트에서 다음 명령을 실행하세요. 예시는 Windows PowerShell 기준입니다.
+
+```powershell
+git clone https://github.com/arlen02-01/TheNounBlog.git
+Set-Location TheNounBlog
+docker compose up --build -d
+docker compose ps
+docker compose logs --tail 80 api-user
+```
+
+API 기동 로그를 확인한 뒤 다음 요청으로 연결을 점검합니다.
+
+```powershell
+$base = 'http://127.0.0.1:8080'
+Invoke-RestMethod "$base/public/posts/popular?period=ALL_TIME"
+Invoke-RestMethod "$base/public/blogs/popular?period=LAST_7_DAYS"
+Invoke-RestMethod "$base/search?q=Spring&type=ALL&page=0&size=20"
+```
+
+발행된 글이 없는 새 DB에서 첫 요청의 정상 응답은 `{"posts":[]}`입니다. 브라우저에서 루트 주소로 접속해도 편집기 화면이 나오지 않습니다. 종료할 때 `docker compose down`을 사용하면 PostgreSQL과 이미지 볼륨은 유지됩니다.
+
+### 설정
+
+기본 포트는 API 8080, PostgreSQL 5432입니다. 설정을 변경하려면 저장소 루트의 로컬 `.env`에 필요한 항목만 작성하세요. 기존 파일은 덮어쓰지 마세요.
+
+| 변수 | 용도 |
+| --- | --- |
+| `APP_PORT`, `POSTGRES_PORT` | 로컬에서 접근할 포트 |
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Compose DB 초기화 및 API 연결 |
+| `BLOG_PUBLIC_DOMAIN` | 공개 검색 결과의 블로그 주소에 사용할 도메인 |
+| `MEDIA_SIGNING_KEY` | 최소 32바이트 무작위 키를 표준 Base64로 인코딩한 값. 여러 인스턴스가 같은 키를 사용해야 함 |
+| `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | JVM을 직접 실행할 때의 DB 연결 설정. [application.yml](apps/api-user/src/main/resources/application.yml) 참고 |
+
+로컬에서 서명 키를 생략하면 서버 시작 시 임시 키를 생성합니다. 재시작하면 기존 서명이 무효화됩니다. 개발용 DB 기본값은 배포 환경에 사용하지 마세요. 키와 세션 쿠키, 서명 URL은 로그나 Git에 남기지 않습니다.
+
+### JVM에서 직접 실행
+
+JDK 17과 저장소의 Gradle Wrapper를 사용합니다. 아직 Compose로 API를 실행 중이면 먼저 해당 서비스를 중지해 포트 충돌을 피하세요. DB 접속 설정을 바꿨다면 JVM 환경 변수도 맞춰야 합니다.
+
+```powershell
+docker compose up -d --wait postgres
+.\gradlew.bat :apps:api-user:bootRun
+```
+
+macOS·Linux에서는 `./gradlew :apps:api-user:bootRun`을 사용합니다. 실행 가능한 JAR은 `:apps:api-user:bootJar`로 빌드합니다.
+
 ## API
 
 변경 요청은 세션 쿠키와 CSRF 헤더를 사용합니다. `GET /auth`에서 받은 `headerName`과 `token`으로 요청 헤더를 구성하고 같은 세션을 유지하세요. 로그인하면 세션 ID가 바뀔 수 있으므로 반환된 쿠키를 반영하고 CSRF 값을 다시 받습니다. 오류 응답은 `application/problem+json` 형식이며 클라이언트는 `code`로 분기합니다.
@@ -120,6 +148,37 @@ flowchart LR
 
 검색은 0부터 시작하는 페이지 번호를 사용하며 기본 20건, 최대 100건입니다. 전체 건수를 계산하지 않고 표시할 페이지 범위의 끝을 판단할 만큼만 추가 조회합니다. 결과가 없으면 `startPage=0`, `endPage=-1`, `hasNext=false`입니다. [세부 계약과 오류 코드](docs/api-convention.md)
 
+### 로그인 후 내 계정 확인
+
+로컬에 가입한 계정이 있다면 아래 예시로 세션과 CSRF 처리 과정을 확인할 수 있습니다. 입력 창의 사용자 이름에 이메일을 입력하세요.
+
+```powershell
+$base = 'http://127.0.0.1:8080'
+$account = Get-Credential -Message 'Local blog account'
+$csrf = Invoke-RestMethod "$base/auth" -SessionVariable session
+$headers = @{}
+$headers[$csrf.headerName] = $csrf.token
+$login = @{
+    email = $account.UserName
+    password = $account.GetNetworkCredential().Password
+} | ConvertTo-Json
+try {
+    Invoke-RestMethod "$base/auth/login" -Method Post -WebSession $session -Headers $headers -ContentType 'application/json' -Body ([Text.Encoding]::UTF8.GetBytes($login)) | Out-Null
+} finally {
+    Remove-Variable login, account
+}
+$csrf = Invoke-RestMethod "$base/auth" -WebSession $session
+$headers = @{}
+$headers[$csrf.headerName] = $csrf.token
+Invoke-RestMethod "$base/auth/me" -WebSession $session
+```
+
+### 디자인 편집부터 공개까지
+
+1. `GET /blogs`에서 소유한 블로그를 확인합니다. 처음이라면 `POST /blogs/create` 응답에서 블로그 ID와 `homeDocumentId`를 받습니다.
+2. 홈 문서 초안을 조회하고 `draftVersion`을 저장 요청의 `baseVersion`으로 보냅니다. 다른 탭이 먼저 저장해 `409 DRAFT_VERSION_CONFLICT`가 발생하면 최신 초안을 다시 읽고 변경 내용을 비교합니다.
+3. 검토가 끝나면 `POST /blogs/{id}/design/publish`로 발행합니다. 응답의 `releaseNumber`와 `publicUrl`로 발행 버전과 공개 위치를 확인합니다.
+
 ## 데이터베이스 이관
 
 [Flyway SQL](modules/persistence/src/main/resources/db/migration)은 애플리케이션 시작 시 적용되며 Hibernate는 엔티티 매핑을 검증합니다. 이미 적용한 마이그레이션은 수정하지 않습니다.
@@ -135,29 +194,7 @@ flowchart LR
 
 **V8은 이전 테이블을 삭제합니다.** 기존 환경에서는 이전 버전의 쓰기를 중지하고 DB와 미디어를 백업한 뒤, 복원본에서 먼저 이관하세요. 블록 개수뿐 아니라 부모 키, 속성, 미디어 참조, 발행 스냅샷과 조회수 합계를 대조합니다. 기존 실행 파일만 되돌려서는 삭제된 테이블이 복구되지 않습니다. [DB 설계](docs/database.md) · [복원본 검증](docs/testing.md)
 
-## 측정 결과
-
-아래 값은 동일한 조건 안에서 이전 구현과 변경 구현을 비교한 로컬 실험입니다. 각 기능을 개선한 시점의 결과이므로 행 사이의 절대 시간을 직접 비교하지 마세요.
-
-| 측정 구간 | 조건 | 기존 평균 | 개선 평균 | 감소율 |
-| --- | --- | ---: | ---: | ---: |
-| 관리 게시글 목록 HTTP | 초안 100 KiB, 20건 | 72.41 ms | 11.56 ms | 84.0% |
-| 공개 게시글 상세 HTTP | 초안 100 KiB, 발행 본문 약 1 KiB | 27.44 ms | 15.36 ms | 44.0% |
-| 공개 디자인 HTTP | 300블록, 이미지 서명 도입 전 | 12.55 ms | 8.07 ms | 35.7% |
-| 블로그 추천 SQL | 전체 기간, 일별 480,429행 | 168.69 ms | 19.97 ms | 88.2% |
-| 카테고리 삭제 중 게시글 참조 검사 SQL | 미참조, 게시글 32,850개 | 2.212 ms | 0.063 ms | 97.2% |
-| 브라우저 전체 이미지 표시 | 94 KiB PNG 20개, 캐시 없음 | 115.79 ms | 94.57 ms | 18.3% |
-
-### 결과를 해석하는 기준
-
-- **HTTP**는 테스트 전용 복제 DB와 같은 JVM에서 기존·변경 구현을 예열한 뒤 초당 10회, 10초씩 ABBA 순서로 실행한 가중평균입니다. 게시글 목록은 초안 1 KiB에서 12.8%, 100 KiB에서 84.0% 단축됐습니다. 목록에 쓰지 않는 본문 크기가 영향을 미쳤습니다.
-- **SQL**은 PostgreSQL 실행시간입니다. 블로그 추천은 기준일을 고정하고 방식별 4회, 게시글 참조 검사는 20회씩 측정했습니다. 후자는 기존 복합 인덱스의 첫 열인 블로그 ID로 후보를 41행까지 줄였습니다. 삭제 API 전체 시간이 97.2% 줄었다는 의미는 아닙니다.
-- **브라우저**는 별도 프론트 빌드와 Chrome에서 탐색 시작부터 모든 이미지가 디코딩되고 표시되는 시점까지 근사한 값입니다. 1·5·20개 조건에서 방식별 30회씩 총 180회를 비교했습니다. 이미지 20개에서 페이지 API 평균은 9.77→12.11ms로 늘었지만, 이미지 요청의 SELECT는 80회에서 0회로 줄었습니다. 전체 표시 p95는 127.70→99.80ms였습니다.
-- **보류한 최적화**도 있습니다. 매일 모든 글에 조회가 발생한 3년치 게시글 통계는 100개에서 평균 49.67ms, 1,000개에서 443.62ms였습니다. 임의 기간 지원을 위해 직접 집계를 유지했습니다. 장기간 조회가 빈번해지면 실제 사용 분포로 다시 판단할 항목입니다.
-
-[초기 MVP와 1차 리팩터링의 비교 기록](https://github.com/arlen02-01/TheNounBlog/blob/e910094/README.md)에는 추천 게시글의 p95가 늘어난 실험도 남아 있습니다. 그 실험은 API p95의 회차별 중앙값입니다. 위 표의 SQL 평균과 측정 기준이 다릅니다.
-
-## 테스트
+## 검증
 
 ### 빠른 검증
 
@@ -193,7 +230,23 @@ $env:SUITE_USE_V8 = '1'
 | `BlogCheck`, `StatsCheck` | 추천 누락분 복구와 통계 범위별 부하 |
 | `MediaAB`, `PageMediaAB` | 이미지 단일 요청과 실제 브라우저 전체 표시 시간. 후자는 별도 프론트 빌드, Chrome, Playwright 필요 |
 
-## 작업별 기록
+### 실험별 측정 방법
+
+- **관리 글 목록·공개 글 상세·공개 디자인**는 테스트 전용 복제 DB와 같은 JVM에서 기존·변경 구현을 예열한 뒤 초당 10회, 구간당 10초씩 기존 → 변경 → 변경 → 기존(ABBA) 순서로 실행한 가중평균입니다. 게시글 목록은 초안 1 KiB에서 12.8%, 100 KiB에서 84.0% 단축됐습니다. 목록에 쓰지 않는 본문 크기가 영향을 미쳤습니다.
+- **통합 검색**은 15초 예열 후 초당 10회, 구간당 30초씩 ABBA 순서로 비교했습니다. 요청 1,202건이 성공했고 누락은 없었습니다.
+- **디자인 초안 저장**은 V5와 V6을 별도 JVM에서 V5 → V6 → V6 → V5 순으로 실행했습니다. 구간마다 15회씩 버전별 30회 측정했습니다.
+- **SQL**은 PostgreSQL 실행시간입니다. 블로그 추천은 기준일을 고정하고 방식별 4회, 게시글 참조 검사는 20회씩 측정했습니다. 후자는 기존 복합 인덱스의 첫 열인 블로그 ID로 후보를 41행까지 줄였습니다. 삭제 API 전체 시간이 97.2% 줄었다는 의미는 아닙니다.
+- **브라우저**는 별도 프론트 빌드와 Chrome에서 탐색 시작부터 모든 이미지가 디코딩되고 표시되는 시점까지 근사한 값입니다. 1·5·20개 조건에서 방식별 30회씩 총 180회를 비교했습니다.
+- **보류한 최적화**도 있습니다. 매일 모든 글에 조회가 발생한 3년치 게시글 통계는 100개에서 평균 49.67ms, 1,000개에서 443.62ms였습니다. 임의 기간 지원을 위해 직접 집계를 유지했습니다. 장기간 조회가 빈번해지면 실제 사용 분포로 다시 판단할 항목입니다.
+
+[초기 MVP와 1차 리팩터링의 비교 기록](https://github.com/arlen02-01/TheNounBlog/blob/e910094/README.md)에는 추천 게시글의 p95가 늘어난 실험도 남아 있습니다. 그 실험은 API p95의 회차별 중앙값입니다. 위 표의 SQL 평균과 측정 기준이 다릅니다.
+
+## 이슈 기록
+
+[12개 이슈 목록](docs/changes/README.md)에서 **문제 인식 → 가설 제시 → 시도 → 결과 → 검증** 순서로 설계 결정을 추적할 수 있습니다. 새 실험에는 [성능 이슈 양식](.github/ISSUE_TEMPLATE/performance.md)을 사용합니다.
+
+<details>
+<summary>구현 순서와 작업별 브랜치 13개</summary>
 
 `main`은 아래 작업을 순서대로 적용한 통합본입니다. 각 브랜치는 직전 작업을 포함합니다. 문서에서 변경 이유와 검증 결과를, 브랜치에서 그 시점의 코드를 볼 수 있습니다.
 
@@ -212,6 +265,8 @@ $env:SUITE_USE_V8 = '1'
 | 11 | [공개 이미지 URL 발급과 파일 조회 분리](docs/changes/11-signed-media.md) | [feat/11-signed-media](https://github.com/arlen02-01/TheNounBlog/tree/feat/11-signed-media) |
 | 12 | [격리 DB 기반 API 회귀·부하 테스트와 실행계획 수집](docs/changes/12-benchmarks.md) | [test/12-benchmarks](https://github.com/arlen02-01/TheNounBlog/tree/test/12-benchmarks) |
 | 13 | [백엔드 실행 가이드와 최적화 결과 정리](docs/changes/13-backend-guide.md) | [docs/13-backend-guide](https://github.com/arlen02-01/TheNounBlog/tree/docs/13-backend-guide) |
+
+</details>
 
 ## 남은 검증과 확장
 
