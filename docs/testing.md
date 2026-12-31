@@ -31,6 +31,14 @@ foreach ($period in @('TODAY', 'LAST_7_DAYS', 'LAST_30_DAYS', 'ALL_TIME')) {
 
 짧은 동작 확인에는 PowerShell의 `$env:DURATION = '2s'`를 사용하고 완료 후 `Remove-Item Env:DURATION`으로 해제한다. 성능 비교는 동일한 부하 조건으로 다시 측정한다. 서울 자정을 넘긴 실행은 날짜가 달라질 수 있으므로 재실행한다.
 
+## 카테고리 삭제 동시성
+
+```powershell
+.\load-tests\run-suite.ps1 -Mode CategoryRace -Cycles 12
+```
+
+빈 임시 DB에 마이그레이션을 적용하고 같은 블로그에서 삭제와 게시글 생성·수정·하위 카테고리 생성을 각각 12회 병렬 요청한다. 별도로 각 조합에서 삭제 우선과 참조 우선을 한 번씩 실행한다. 삭제 성공 시 참조 요청은 422, 참조 성공 시 삭제는 409여야 한다. 마지막에 DB의 남은 부모 카테고리 ID와 실제 참조 목록을 대조한다. 결과는 실행 폴더의 `category-race.json`에 저장한다. 음수 i는 순차 대조군이다.
+
 ## 사용자 API 43개 성능 수집
 
 저장소 루트에서 로컬 Compose PostgreSQL, 연결이 없는 V5, V6, V7 또는 V8 전용 DB `thenounblog_benchmark`(게시글 일별 통계 721,827행), JDK, Node.js 24, k6가 필요하다. 18182 포트를 비워 둔다.

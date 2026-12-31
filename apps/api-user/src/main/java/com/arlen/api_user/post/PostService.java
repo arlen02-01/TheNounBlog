@@ -39,13 +39,14 @@ public class PostService {
 
     private final BlogOwnershipValidator blogOwnershipValidator;
 
+    @Transactional
     public PostWriteResponse createPostDraft(
             Long userId,
             Long blogId,
             PostCreateRequest req
     ) {
 
-        blogOwnershipValidator.requireOwnedBlog(userId, blogId);
+        blogOwnershipValidator.requireOwnedBlogForUpdate(userId, blogId);
 
         //포스트 검증
         Post post = new Post();
@@ -109,7 +110,7 @@ public class PostService {
     @Transactional
     public PostWriteResponse updatePostDraft(Long userId, Long blogId, Long postId, PostUpdateRequest req) {
 
-        blogOwnershipValidator.requireOwnedBlog(userId, blogId);
+        blogOwnershipValidator.requireOwnedBlogForUpdate(userId, blogId);
 
         //포스트 검증
         Post post = postRepository.findByBlogIdAndPostIdAndDeletedAtIsNull(blogId, postId)

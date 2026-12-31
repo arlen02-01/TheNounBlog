@@ -53,8 +53,9 @@ public class CategoryService {
                 .toList();
     }
 
+    @Transactional
     public CategoryResponse createCategory(Long userId, Long blogId, CategoryCreateRequest req){
-        blogOwnershipValidator.requireOwnedBlog(userId, blogId);
+        blogOwnershipValidator.requireOwnedBlogForUpdate(userId, blogId);
 
         //카테고리 생성 저장
         PostCategory postCategory = new PostCategory();

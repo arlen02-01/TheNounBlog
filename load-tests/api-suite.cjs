@@ -34,7 +34,7 @@ async function launch(){
   if(mode==='PostDetailAB')require('./post-detail-ab.cjs').compile(work,java,javaArgs)
   if(mode==='PostListAB')require('./post-list-ab.cjs').compile(work,java,javaArgs)
   if(mode==='SearchAB')require('./search-ab.cjs').compile(work,java,javaArgs)
-  if(mode==='PrepareV8'){
+  if(mode==='PrepareV8'||mode==='CategoryRace'){
     sql('CREATE DATABASE '+db+' TEMPLATE template0;', 'postgres')
     owned=true
     return startServer('0')
@@ -151,6 +151,7 @@ function session(){
     let obj={}
     if(res.headers.get('content-type')?.includes('json'))obj=JSON.parse(Buffer.from(bytes).toString('utf8'))
     record(id,method,route,res.status,ms,bytes.byteLength)
+    if(expectedError==='outcome')return {status:res.status,code:obj.code||obj.error?.code}
     if(expectedError){
       if(res.status!==expectedError)throw Error('Expected '+expectedError+', got '+res.status+' '+(obj.code||''))
       return obj
@@ -280,6 +281,9 @@ async function run(){
   fs.mkdirSync(report,{recursive:true})
   try {
     const sourceVersion=await launch()
+    if(mode==='CategoryRace'){
+      return await require('./category-race.cjs')({call:session(),tag,password,cycles:+cycles,sql,save})
+    }
     if(mode==='PrepareV8'){
       await stopServer()
       if(!owned||!/^noun_suite_[0-9a-f]{16}$/.test(db))throw Error('Not an owned test DB')
