@@ -173,7 +173,13 @@ public class PostService {
         Post post = postRepository.findForPublish(blogId, postId)
                 .orElseThrow(()->new ApiException(PostErrorCode.POST_NOT_FOUND));
 
-        //공개 발행전 revision 저장
+        // 게시글 잠금을 획득한 뒤 마지막 발행 버전을 확인한다.
+        PostPublication postPublication = postPublicationRepository.findByPostId(postId)
+                .orElseGet(PostPublication::new);
+        if (post.getDraftVersion().equals(postPublication.getPublishedDraftVersion())) {
+            return new PostPublishResponse(postId, post.getPostStatus(), post.getPublishedAt());
+        }
+
         int nextRevisionNumber = postRevisionRepository.findMaxRevisionNumber(postId)
                 .orElse(0)+1;
 
@@ -187,17 +193,15 @@ public class PostService {
 
         postRevisionRepository.save(postRevision);
 
-        //공개발행
-        PostPublication postPublication = postPublicationRepository.findByPostId(postId)
-                .orElseGet(PostPublication::new);
         postPublication.setPostId(postId);
+        postPublication.setPublishedDraftVersion(post.getDraftVersion());
         postPublication.setCurrentRevisionId(postRevision.getPostRevisionId());
         postPublicationRepository.save(postPublication);
 
         //공개발행 성공 후 post 발행 상태 시각 갱신
         post.setPostStatus(PostStatus.PUBLISHED);
         if(post.getPublishedAt() == null){
-            post.setPublishedAt(Instant.now());
+            post.setPublishedAt(Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS));
         }
 
         return new PostPublishResponse(

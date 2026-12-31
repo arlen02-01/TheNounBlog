@@ -31,6 +31,14 @@ foreach ($period in @('TODAY', 'LAST_7_DAYS', 'LAST_30_DAYS', 'ALL_TIME')) {
 
 짧은 동작 확인에는 PowerShell의 `$env:DURATION = '2s'`를 사용하고 완료 후 `Remove-Item Env:DURATION`으로 해제한다. 성능 비교는 동일한 부하 조건으로 다시 측정한다. 서울 자정을 넘긴 실행은 날짜가 달라질 수 있으므로 재실행한다.
 
+## 게시글 중복 발행
+
+```powershell
+.\load-tests\run-suite.ps1 -Mode PublishRace -Cycles 12
+```
+
+빈 임시 DB에서 한 글의 초안 버전마다 발행 3건을 병렬 요청하고 1건을 재시도한다. 최초 발행 시각과 응답 일치, 버전당 리비전 한 건, 재시도 시 공개 포인터와 갱신 시각 유지, 수정 전후 공개 제목을 확인한다. 12개 버전 기준 요청 48건에 리비전 12개가 기대값이다.
+
 ## 카테고리 삭제 동시성
 
 ```powershell

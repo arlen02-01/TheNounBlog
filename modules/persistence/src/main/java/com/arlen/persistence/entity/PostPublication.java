@@ -20,6 +20,9 @@ public class PostPublication implements Persistable<Long> {
     @Column(name = "current_revision_id", nullable = false)
     private Long currentRevisionId;
 
+    @Column(name = "published_draft_version")
+    private Long publishedDraftVersion;
+
     @UpdateTimestamp
     @Column(name = "updated_at", nullable = false, columnDefinition = "timestamp(3) with time zone")
     private Instant updatedAt;

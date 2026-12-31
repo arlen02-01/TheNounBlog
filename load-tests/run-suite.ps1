@@ -1,4 +1,4 @@
-param([ValidateSet('Smoke','CategoryRace','Measure','Plans','SearchAB','PostListAB','PostDetailAB','DesignAB','BlogCheck','StatsCheck','MediaAB','PageMediaAB','DraftPlans','DraftMeasure','PrepareV8','MigrationCheck')][string]$Mode='Smoke',
+param([ValidateSet('Smoke','PublishRace','CategoryRace','Measure','Plans','SearchAB','PostListAB','PostDetailAB','DesignAB','BlogCheck','StatsCheck','MediaAB','PageMediaAB','DraftPlans','DraftMeasure','PrepareV8','MigrationCheck')][string]$Mode='Smoke',
       [ValidateRange(1025,65535)][int]$Port=18182,
       [ValidateRange(1,600)][int]$Duration=60,
       [ValidateRange(1,200)][int]$Cycles=100)
